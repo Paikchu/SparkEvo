@@ -1,0 +1,620 @@
+//
+//  SparkViews.swift
+//  SparkEvo
+//
+
+import SwiftUI
+
+struct AppShellView: View {
+    @Namespace private var detailTransition
+    @State private var selectedTab: AppTab = .gallery
+    @State private var selectedIdea: InspirationIdea?
+    @State private var composerText = ""
+
+    private var showsComposer: Bool {
+        selectedTab == .spark || selectedIdea != nil
+    }
+
+    var body: some View {
+        ZStack {
+            SparkBackground()
+
+            currentScreen
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if selectedIdea == nil {
+                TopBarView(isGallery: selectedTab == .gallery)
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 16) {
+                if showsComposer {
+                    FloatingComposerView(
+                        placeholder: selectedTab == .spark ? "Describe a brand new idea..." : "Ask Spark to refine this idea...",
+                        text: $composerText,
+                        onSend: {
+                            selectedTab = .spark
+                            selectedIdea = nil
+                        }
+                    )
+                    .frame(width: SparkTheme.contentWidth)
+                }
+
+                FloatingTabBarView(selectedTab: $selectedTab) {
+                    selectedIdea = nil
+                }
+                .frame(width: SparkTheme.dockWidth)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
+            .background(.clear)
+        }
+        .background(SparkTheme.canvas)
+    }
+
+    @ViewBuilder
+    private var currentScreen: some View {
+        switch selectedTab {
+        case .gallery:
+            ZStack {
+                GalleryScreen(
+                    ideas: InspirationIdea.sampleIdeas,
+                    selectedIdeaSlug: selectedIdea?.slug,
+                    namespace: detailTransition,
+                    onIdeaTap: { idea in
+                        withAnimation(.spring(response: 0.5, dampingFraction: 0.88)) {
+                            selectedIdea = idea
+                        }
+                    },
+                    onCreateTap: {
+                        selectedTab = .spark
+                        selectedIdea = nil
+                    }
+                )
+
+                if let idea = selectedIdea {
+                    EvolutionScreen(
+                        idea: idea,
+                        namespace: detailTransition,
+                        onBack: {
+                            withAnimation(.spring(response: 0.5, dampingFraction: 0.9)) {
+                                selectedIdea = nil
+                            }
+                        }
+                    )
+                    .zIndex(1)
+                }
+            }
+        case .spark:
+            NewSparkScreen()
+        case .favorites:
+            PlaceholderScreen(
+                title: "Favorites Coming Soon",
+                message: "Save the concepts you want to revisit and continue evolving later.",
+                symbol: "heart.fill"
+            )
+        case .profile:
+            PlaceholderScreen(
+                title: "Profile Coming Soon",
+                message: "Personal settings, your history, and Spark preferences will live here.",
+                symbol: "person.crop.circle.fill"
+            )
+        }
+    }
+}
+
+struct TopBarView: View {
+    let isGallery: Bool
+
+    var body: some View {
+        HStack {
+            HStack(spacing: 10) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(SparkTheme.dark)
+
+                Text("INSPIRIT")
+                    .font(SparkTypography.title(20, weight: .black))
+                    .foregroundStyle(SparkTheme.dark)
+                    .tracking(-0.8)
+            }
+
+            Spacer()
+
+            HStack(spacing: 14) {
+                Image(systemName: isGallery ? "magnifyingglass" : "square.and.arrow.up")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.secondary)
+
+                if isGallery {
+                    Circle()
+                        .fill(
+                            LinearGradient(
+                                colors: [Color(red: 0.95, green: 0.96, blue: 0.99), Color.white],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .frame(width: 32, height: 32)
+                        .overlay(
+                            Image(systemName: "person.crop.circle")
+                                .font(.system(size: 17, weight: .medium))
+                                .foregroundStyle(.secondary)
+                        )
+                        .overlay(Circle().stroke(Color.white.opacity(0.8), lineWidth: 1))
+                } else {
+                    Image(systemName: "person.crop.circle")
+                        .font(.system(size: 20, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.horizontal, 32)
+        .frame(height: SparkTheme.headerHeight)
+        .background(.ultraThinMaterial)
+    }
+}
+
+struct FloatingComposerView: View {
+    let placeholder: String
+    @Binding var text: String
+    let onSend: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            TextField(placeholder, text: $text)
+                .textFieldStyle(.plain)
+                .font(SparkTypography.body(14, weight: .medium))
+                .foregroundStyle(SparkTheme.ink)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
+                .accessibilityIdentifier("composer-input")
+
+            Button(action: onSend) {
+                Circle()
+                    .fill(SparkTheme.dark)
+                    .frame(width: 44, height: 44)
+                    .overlay(
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(.white)
+                    )
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(11)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().stroke(Color.black.opacity(0.07), lineWidth: 1))
+        .shadow(color: .black.opacity(0.08), radius: 20, y: 12)
+    }
+}
+
+struct FloatingTabBarView: View {
+    @Binding var selectedTab: AppTab
+    let onSelect: () -> Void
+
+    var body: some View {
+        HStack {
+            ForEach(AppTab.allCases) { tab in
+                Button {
+                    selectedTab = tab
+                    onSelect()
+                } label: {
+                    Image(systemName: tab.iconName)
+                        .font(.system(size: 18, weight: selectedTab == tab ? .semibold : .regular))
+                        .foregroundStyle(selectedTab == tab ? Color.blue : .secondary)
+                        .frame(width: 40, height: 40)
+                        .background(selectedTab == tab ? SparkTheme.tabHighlight : .clear, in: Circle())
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier(tab.accessibilityIdentifier)
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().stroke(Color.white.opacity(0.2), lineWidth: 1))
+        .shadow(color: .black.opacity(0.05), radius: 25, y: 12)
+    }
+}
+
+struct IdeaCardView: View {
+    let idea: InspirationIdea
+    let namespace: Namespace.ID
+    let isHidden: Bool
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            VStack(alignment: .leading, spacing: 0) {
+                ZStack(alignment: .topTrailing) {
+                    Image(idea.imageName)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(height: 224)
+                        .frame(maxWidth: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous))
+                        .matchedGeometryEffect(id: "image-\(idea.slug)", in: namespace)
+
+                    Text(idea.stage.badgeText)
+                        .font(SparkTypography.body(10, weight: .bold))
+                        .foregroundStyle(Color.primary.opacity(0.85))
+                        .textCase(.uppercase)
+                        .tracking(1.0)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 5)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().stroke(Color.black.opacity(0.05), lineWidth: 1))
+                        .padding(16)
+                        .matchedGeometryEffect(id: "badge-\(idea.slug)", in: namespace)
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(idea.title)
+                        .font(SparkTypography.title(20, weight: .bold))
+                        .foregroundStyle(Color(red: 0.1, green: 0.1, blue: 0.1))
+
+                    Text(idea.summary)
+                        .font(SparkTypography.body(14))
+                        .foregroundStyle(Color(red: 0.37, green: 0.39, blue: 0.41))
+                        .lineSpacing(5)
+
+                    HStack(spacing: 16) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "calendar")
+                            Text(idea.dateText)
+                        }
+
+                        HStack(spacing: 6) {
+                            Image(systemName: "heart")
+                            Text(idea.statText)
+                        }
+                    }
+                    .font(SparkTypography.body(12, weight: .medium))
+                    .foregroundStyle(SparkTheme.softText)
+                }
+                .padding(32)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous)
+                    .stroke(SparkTheme.border, lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.04), radius: 18, y: 8)
+            .matchedGeometryEffect(id: "card-\(idea.slug)", in: namespace)
+        }
+        .buttonStyle(.plain)
+        .opacity(isHidden ? 0 : 1)
+        .accessibilityIdentifier("idea-card-\(idea.slug)")
+    }
+}
+
+struct GalleryScreen: View {
+    let ideas: [InspirationIdea]
+    let selectedIdeaSlug: String?
+    let namespace: Namespace.ID
+    let onIdeaTap: (InspirationIdea) -> Void
+    let onCreateTap: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 32) {
+                LazyVStack(spacing: 32) {
+                    ForEach(ideas) { idea in
+                        IdeaCardView(
+                            idea: idea,
+                            namespace: namespace,
+                            isHidden: selectedIdeaSlug == idea.slug
+                        ) {
+                            onIdeaTap(idea)
+                        }
+                    }
+
+                    NewConceptPlaceholder(onTap: onCreateTap)
+                }
+            }
+            .frame(width: SparkTheme.contentWidth)
+            .padding(.top, 16)
+            .padding(.bottom, 180)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollIndicators(.hidden)
+    }
+}
+
+struct EvolutionScreen: View {
+    let idea: InspirationIdea
+    let namespace: Namespace.ID
+    let onBack: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            DetailTopBarView(idea: idea, onBack: onBack)
+
+            ScrollView {
+                VStack {
+                    VStack(alignment: .leading, spacing: 24) {
+                        ZStack(alignment: .topTrailing) {
+                            Image(idea.imageName)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(height: 280)
+                                .frame(maxWidth: .infinity)
+                                .clipShape(RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous))
+                                .matchedGeometryEffect(id: "image-\(idea.slug)", in: namespace)
+
+                            Text(idea.stage.badgeText)
+                                .font(SparkTypography.body(10, weight: .bold))
+                                .foregroundStyle(Color.primary.opacity(0.85))
+                                .textCase(.uppercase)
+                                .tracking(1.0)
+                                .padding(.horizontal, 13)
+                                .padding(.vertical, 5)
+                                .background(.ultraThinMaterial, in: Capsule())
+                                .overlay(Capsule().stroke(Color.black.opacity(0.05), lineWidth: 1))
+                                .padding(16)
+                                .matchedGeometryEffect(id: "badge-\(idea.slug)", in: namespace)
+                        }
+
+                        VStack(alignment: .leading, spacing: 14) {
+                            Text(idea.detailTitle)
+                                .font(SparkTypography.title(24, weight: .bold))
+                                .foregroundStyle(SparkTheme.ink)
+
+                            Text(idea.summary)
+                                .font(SparkTypography.body(14))
+                                .foregroundStyle(SparkTheme.muted)
+                                .lineSpacing(8)
+
+                            HStack(spacing: 16) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "calendar")
+                                    Text(idea.dateText)
+                                }
+
+                                HStack(spacing: 6) {
+                                    Image(systemName: "heart")
+                                    Text(idea.statText)
+                                }
+                            }
+                            .font(SparkTypography.body(12, weight: .medium))
+                            .foregroundStyle(SparkTheme.softText)
+                        }
+
+                        if !idea.targetMarket.isEmpty || !idea.keyUSP.isEmpty {
+                            HStack(spacing: 16) {
+                                DetailChip(title: "Target Market", value: idea.targetMarket)
+                                DetailChip(title: "Key USP", value: idea.keyUSP)
+                            }
+                        }
+
+                        Text(idea.longDescription)
+                            .font(SparkTypography.body(14, weight: .medium))
+                            .foregroundStyle(SparkTheme.muted)
+                            .lineSpacing(9)
+                    }
+                    .padding(32)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: SparkTheme.largeCardRadius, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: SparkTheme.largeCardRadius, style: .continuous)
+                            .stroke(SparkTheme.border, lineWidth: 1)
+                    )
+                    .shadow(color: .black.opacity(0.05), radius: 24, y: 8)
+                    .matchedGeometryEffect(id: "card-\(idea.slug)", in: namespace)
+                }
+                .frame(width: SparkTheme.contentWidth)
+                .padding(.top, 16)
+                .padding(.bottom, 236)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .background(SparkTheme.canvas.ignoresSafeArea())
+        .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+    }
+}
+
+struct DetailTopBarView: View {
+    let idea: InspirationIdea
+    let onBack: () -> Void
+
+    var body: some View {
+        HStack {
+            Button(action: onBack) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(SparkTheme.dark)
+                    .frame(width: 36, height: 36)
+                    .background(Color.white.opacity(0.9), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("detail-back-button")
+
+            Spacer()
+
+            ShareLink(item: "\(idea.detailTitle)\n\n\(idea.longDescription)") {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(SparkTheme.dark)
+                    .frame(width: 36, height: 36)
+                    .background(Color.white.opacity(0.9), in: Circle())
+            }
+            .accessibilityIdentifier("detail-share-button")
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+        .background(.ultraThinMaterial)
+    }
+}
+
+struct NewSparkScreen: View {
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 24) {
+                Circle()
+                    .fill(SparkTheme.accentFill)
+                    .frame(width: 64, height: 64)
+                    .overlay(
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 28, weight: .medium))
+                            .foregroundStyle(SparkTheme.accent)
+                    )
+
+                Text("New Spark")
+                    .font(SparkTypography.title(30, weight: .black))
+                    .foregroundStyle(SparkTheme.ink)
+
+                Text("What amazing concept shall we bring to life today? Describe your vision below.")
+                    .font(SparkTypography.body(18, weight: .medium))
+                    .foregroundStyle(SparkTheme.muted)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(7)
+                    .frame(maxWidth: 334)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 232)
+            .padding(.bottom, 320)
+            .padding(.horizontal, SparkTheme.outerPadding)
+        }
+        .scrollIndicators(.hidden)
+    }
+}
+
+struct PlaceholderScreen: View {
+    let title: String
+    let message: String
+    let symbol: String
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Circle()
+                .fill(Color.white.opacity(0.9))
+                .frame(width: 72, height: 72)
+                .overlay(
+                    Image(systemName: symbol)
+                        .font(.system(size: 28, weight: .semibold))
+                        .foregroundStyle(SparkTheme.accent)
+                )
+
+            Text(title)
+                .font(SparkTypography.title(28, weight: .black))
+                .foregroundStyle(SparkTheme.ink)
+
+            Text(message)
+                .font(SparkTypography.body(17, weight: .medium))
+                .foregroundStyle(SparkTheme.muted)
+                .multilineTextAlignment(.center)
+                .lineSpacing(6)
+                .frame(maxWidth: 320)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.top, 128)
+        .padding(.bottom, 220)
+        .padding(.horizontal, SparkTheme.outerPadding)
+    }
+}
+
+struct DetailChip: View {
+    let title: String
+    let value: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(SparkTypography.body(10, weight: .bold))
+                .foregroundStyle(SparkTheme.muted)
+                .textCase(.uppercase)
+                .tracking(1)
+
+            Text(value)
+                .font(SparkTypography.body(14, weight: .semibold))
+                .foregroundStyle(SparkTheme.ink)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(17)
+        .background(
+            RoundedRectangle(cornerRadius: SparkTheme.largeCardRadius, style: .continuous)
+                .fill(SparkTheme.softCard)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: SparkTheme.largeCardRadius, style: .continuous)
+                .stroke(Color.black.opacity(0.03), lineWidth: 1)
+        )
+    }
+}
+
+struct PillLabel: View {
+    let text: String
+    let foreground: Color
+    let fill: Color
+
+    var body: some View {
+        Text(text)
+            .font(SparkTypography.body(12, weight: .bold))
+            .foregroundStyle(foreground)
+            .textCase(.uppercase)
+            .tracking(0.6)
+            .padding(.horizontal, 17)
+            .padding(.vertical, 8)
+            .background(fill, in: Capsule())
+            .overlay(Capsule().stroke(foreground.opacity(0.12), lineWidth: 1))
+    }
+}
+
+struct NewConceptPlaceholder: View {
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            VStack(spacing: 16) {
+                Circle()
+                    .fill(Color(.systemGray6))
+                    .frame(width: 64, height: 64)
+                    .overlay(
+                        Image(systemName: "plus")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(.secondary)
+                    )
+
+                Text("NEW CONCEPT")
+                    .font(SparkTypography.body(12, weight: .bold))
+                    .foregroundStyle(Color(red: 0.15, green: 0.15, blue: 0.15))
+                    .tracking(1.2)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 196)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous)
+                    .stroke(Color(.systemGray4), style: StrokeStyle(lineWidth: 2, dash: [8, 8]))
+            )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct SparkBackground: View {
+    var body: some View {
+        ZStack {
+            SparkTheme.canvas.ignoresSafeArea()
+
+            Circle()
+                .fill(SparkTheme.accent.opacity(0.06))
+                .blur(radius: 60)
+                .frame(width: 180, height: 440)
+                .offset(x: -150, y: -220)
+
+            Circle()
+                .fill(SparkTheme.dark.opacity(0.04))
+                .blur(radius: 60)
+                .frame(width: 180, height: 440)
+                .offset(x: 150, y: 420)
+        }
+        .ignoresSafeArea()
+    }
+}

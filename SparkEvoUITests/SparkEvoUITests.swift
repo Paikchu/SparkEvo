@@ -23,12 +23,36 @@ final class SparkEvoUITests: XCTestCase {
     }
 
     @MainActor
-    func testExample() throws {
-        // UI tests must launch the application that they test.
+    func testLaunchesIntoGalleryAndNavigatesToNewSpark() throws {
         let app = XCUIApplication()
         app.launch()
 
-        // Use XCTAssert and related functions to verify your tests produce the correct results.
+        XCTAssertFalse(app.staticTexts["Inspiration Gallery"].exists)
+        XCTAssertTrue(app.buttons["idea-card-eco-friendly-cafe"].waitForExistence(timeout: 2))
+        XCTAssertFalse(app.buttons["gallery-add-button"].exists)
+
+        app.buttons["tab-spark"].tap()
+
+        XCTAssertTrue(app.staticTexts["New Spark"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.textFields["composer-input"].exists)
+    }
+
+    @MainActor
+    func testTappingGalleryCardShowsEvolutionScreen() throws {
+        let app = XCUIApplication()
+        app.launch()
+
+        XCTAssertTrue(app.buttons["idea-card-eco-friendly-cafe"].waitForExistence(timeout: 2))
+
+        app.buttons["idea-card-eco-friendly-cafe"].tap()
+
+        XCTAssertTrue(app.staticTexts["Eco-friendly Cafe Idea"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["detail-back-button"].exists)
+        XCTAssertTrue(app.buttons["detail-share-button"].exists)
+
+        app.buttons["detail-back-button"].tap()
+
+        XCTAssertTrue(app.buttons["idea-card-eco-friendly-cafe"].waitForExistence(timeout: 2))
     }
 
     @MainActor
