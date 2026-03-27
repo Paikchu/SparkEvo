@@ -7,13 +7,9 @@ import SwiftUI
 
 struct AppShellView: View {
     @Namespace private var detailTransition
+    @State private var appModel = SparkAppModel()
     @State private var selectedTab: AppTab = .gallery
     @State private var selectedIdea: InspirationIdea?
-    @State private var composerText = ""
-
-    private var showsComposer: Bool {
-        selectedTab == .spark || selectedIdea != nil
-    }
 
     var body: some View {
         ZStack {
@@ -22,25 +18,13 @@ struct AppShellView: View {
             currentScreen
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if selectedIdea == nil, selectedTab != .gallery, selectedTab != .spark {
+            if selectedIdea == nil, appModel.activeMap == nil, selectedTab != .gallery, selectedTab != .spark {
                 TopBarView(isGallery: selectedTab == .gallery)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 16) {
-                if showsComposer {
-                    FloatingComposerView(
-                        placeholder: selectedTab == .spark ? "Describe a brand new idea..." : "Ask Spark to refine this idea...",
-                        text: $composerText,
-                        onSend: {
-                            selectedTab = .spark
-                            selectedIdea = nil
-                        }
-                    )
-                    .frame(width: SparkTheme.contentWidth)
-                }
-
-                if selectedTab != .spark, selectedIdea == nil {
+                if selectedTab != .spark, selectedIdea == nil, appModel.activeMap == nil {
                     HStack {
                         Spacer()
 
@@ -67,6 +51,7 @@ struct AppShellView: View {
             ZStack {
                 GalleryScreen(
                     ideas: InspirationIdea.sampleIdeas,
+                    recentMaps: appModel.recentMaps,
                     selectedIdeaSlug: selectedIdea?.slug,
                     namespace: detailTransition,
                     onIdeaTap: { idea in
@@ -77,10 +62,22 @@ struct AppShellView: View {
                     onCreateTap: {
                         selectedTab = .spark
                         selectedIdea = nil
+                    },
+                    onMapTap: { map in
+                        withAnimation(.spring(response: 0.5, dampingFraction: 0.88)) {
+                            appModel.openMap(map)
+                        }
                     }
                 )
 
-                if let idea = selectedIdea {
+                if appModel.activeMap != nil {
+                    MindMapDetailScreen(model: appModel) {
+                        withAnimation(.spring(response: 0.5, dampingFraction: 0.9)) {
+                            appModel.closeMap()
+                        }
+                    }
+                    .zIndex(2)
+                } else if let idea = selectedIdea {
                     EvolutionScreen(
                         idea: idea,
                         namespace: detailTransition,
@@ -94,10 +91,23 @@ struct AppShellView: View {
                 }
             }
         case .spark:
-            NewSparkScreen {
-                selectedTab = .gallery
-                selectedIdea = nil
-            }
+            NewSparkScreen(
+                text: $appModel.sparkDraft,
+                isSubmitting: appModel.isGeneratingMap,
+                errorMessage: appModel.errorMessage,
+                onBack: {
+                    selectedTab = .gallery
+                    selectedIdea = nil
+                },
+                onSubmit: {
+                    Task {
+                        await appModel.createMindMapFromDraft()
+                        if appModel.activeMap != nil {
+                            selectedTab = .gallery
+                        }
+                    }
+                }
+            )
         case .favorites:
             PlaceholderScreen(
                 title: "Favorites Coming Soon",
@@ -301,10 +311,12 @@ struct GalleryScreen: View {
     private static let baseCardSpacing: CGFloat = 32
 
     let ideas: [InspirationIdea]
+    let recentMaps: [MindMapDocument]
     let selectedIdeaSlug: String?
     let namespace: Namespace.ID
     let onIdeaTap: (InspirationIdea) -> Void
     let onCreateTap: () -> Void
+    let onMapTap: (MindMapDocument) -> Void
     @State private var cardMinYBySlug: [String: CGFloat] = [:]
     @State private var cardHeightBySlug: [String: CGFloat] = [:]
 
@@ -317,6 +329,30 @@ struct GalleryScreen: View {
         ZStack(alignment: .top) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 32) {
+                    if recentMaps.isEmpty == false {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text("Recent Mind Maps")
+                                .font(SparkTypography.title(28, weight: .black))
+                                .foregroundStyle(SparkTheme.ink)
+
+                            Text("Open the generated maps from your recent sparks and continue editing them on the canvas.")
+                                .font(SparkTypography.body(14, weight: .medium))
+                                .foregroundStyle(SparkTheme.muted)
+                                .lineSpacing(5)
+
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 18) {
+                                    ForEach(recentMaps) { map in
+                                        RecentMindMapCardView(map: map) {
+                                            onMapTap(map)
+                                        }
+                                    }
+                                }
+                                .padding(.vertical, 4)
+                            }
+                        }
+                    }
+
                     LazyVStack(spacing: 0) {
                         ForEach(Array(ideas.enumerated()), id: \.element.id) { index, idea in
                             let motion = GalleryMotion.cardState(
@@ -517,34 +553,99 @@ struct DetailTopBarView: View {
 }
 
 struct NewSparkScreen: View {
+    @Binding var text: String
+    let isSubmitting: Bool
+    let errorMessage: String?
     let onBack: () -> Void
+    let onSubmit: () -> Void
 
     var body: some View {
         ScrollView {
             VStack(spacing: 24) {
-                Circle()
-                    .fill(SparkTheme.accentFill)
-                    .frame(width: 64, height: 64)
+                VStack(spacing: 18) {
+                    Circle()
+                        .fill(SparkTheme.accentFill)
+                        .frame(width: 64, height: 64)
+                        .overlay(
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 28, weight: .medium))
+                                .foregroundStyle(SparkTheme.accent)
+                        )
+
+                    Text("New Sparking")
+                        .font(SparkTypography.title(30, weight: .black))
+                        .foregroundStyle(SparkTheme.ink)
+
+                    Text("Describe your daily thought, then let Spark expand it into an actionable, editable mind map.")
+                        .font(SparkTypography.body(18, weight: .medium))
+                        .foregroundStyle(SparkTheme.muted)
+                        .multilineTextAlignment(.center)
+                        .lineSpacing(7)
+                        .frame(maxWidth: 334)
+                }
+
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Today’s Spark")
+                        .font(SparkTypography.body(12, weight: .bold))
+                        .foregroundStyle(SparkTheme.muted)
+                        .textCase(.uppercase)
+                        .tracking(1)
+
+                    TextField(
+                        "Describe the idea, opportunity, question, or tension you want to expand...",
+                        text: $text,
+                        axis: .vertical
+                    )
+                    .textFieldStyle(.plain)
+                    .font(SparkTypography.body(16, weight: .medium))
+                    .lineLimit(8...14)
+                    .padding(20)
+                    .accessibilityIdentifier("composer-input")
+                    .background(Color.white.opacity(0.92), in: RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous))
                     .overlay(
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 28, weight: .medium))
-                            .foregroundStyle(SparkTheme.accent)
+                        RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous)
+                            .stroke(SparkTheme.border, lineWidth: 1)
                     )
 
-                Text("New Sparking")
-                    .font(SparkTypography.title(30, weight: .black))
-                    .foregroundStyle(SparkTheme.ink)
+                    HStack(spacing: 12) {
+                        Label("AI analysis", systemImage: "brain")
+                        Label("Canvas detail", systemImage: "point.3.connected.trianglepath.dotted")
+                    }
+                    .font(SparkTypography.body(12, weight: .semibold))
+                    .foregroundStyle(SparkTheme.softText)
 
-                Text("What amazing concept shall we bring to life today? Describe your vision below.")
-                    .font(SparkTypography.body(18, weight: .medium))
-                    .foregroundStyle(SparkTheme.muted)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(7)
-                    .frame(maxWidth: 334)
+                    if let errorMessage, errorMessage.isEmpty == false {
+                        Text(errorMessage)
+                            .font(SparkTypography.body(13, weight: .semibold))
+                            .foregroundStyle(.red)
+                    }
+
+                    Button(action: onSubmit) {
+                        HStack(spacing: 12) {
+                            if isSubmitting {
+                                ProgressView()
+                                    .tint(.white)
+                            } else {
+                                Image(systemName: "sparkles")
+                            }
+
+                            Text(isSubmitting ? "Generating..." : "Generate Mind Map")
+                        }
+                        .font(SparkTypography.body(15, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
+                        .background(SparkTheme.dark, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSubmitting)
+                    .accessibilityIdentifier("generate-mindmap-button")
+                }
+                .frame(width: SparkTheme.contentWidth)
             }
             .frame(maxWidth: .infinity)
-            .padding(.top, 232)
-            .padding(.bottom, 320)
+            .padding(.top, 132)
+            .padding(.bottom, 180)
             .padding(.horizontal, SparkTheme.outerPadding)
         }
         .scrollIndicators(.hidden)

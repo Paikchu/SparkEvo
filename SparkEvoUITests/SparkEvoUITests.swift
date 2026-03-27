@@ -63,6 +63,47 @@ final class SparkEvoUITests: XCTestCase {
     }
 
     @MainActor
+    func testGeneratingMindMapOpensDetailAndSupportsNodeActions() throws {
+        let app = XCUIApplication()
+        app.launch()
+
+        XCTAssertTrue(app.buttons["new-sparking-button"].waitForExistence(timeout: 2))
+        app.buttons["new-sparking-button"].tap()
+
+        let composer = app.textFields["composer-input"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 2))
+        composer.tap()
+        composer.typeText("Plan an app for immigrant students")
+
+        let generateButton = app.buttons["generate-mindmap-button"]
+        XCTAssertTrue(generateButton.exists)
+        generateButton.tap()
+
+        XCTAssertTrue(app.otherElements["mindmap-detail-screen"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.textFields["mindmap-chat-input"].exists)
+
+        let rootNode = app.buttons["mindmap-node-plan-an-app-for-immigrant-students"]
+        XCTAssertTrue(rootNode.waitForExistence(timeout: 2))
+        rootNode.tap()
+
+        let addChild = app.buttons["selected-node-add-button"]
+        XCTAssertTrue(addChild.waitForExistence(timeout: 2))
+        addChild.tap()
+
+        let promptInput = app.textFields["prompt-sheet-input"]
+        XCTAssertTrue(promptInput.waitForExistence(timeout: 2))
+        promptInput.tap()
+        promptInput.typeText("Add a launch plan branch")
+
+        let submit = app.buttons["prompt-sheet-submit-button"]
+        XCTAssertTrue(submit.exists)
+        submit.tap()
+
+        XCTAssertTrue(app.otherElements["mindmap-detail-screen"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["selected-node-add-button"].waitForExistence(timeout: 2))
+    }
+
+    @MainActor
     func testLaunchPerformance() throws {
         // This measures how long it takes to launch your application.
         measure(metrics: [XCTApplicationLaunchMetric()]) {
