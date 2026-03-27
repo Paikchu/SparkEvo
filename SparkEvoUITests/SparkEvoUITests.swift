@@ -29,12 +29,19 @@ final class SparkEvoUITests: XCTestCase {
 
         XCTAssertFalse(app.staticTexts["Inspiration Gallery"].exists)
         XCTAssertTrue(app.buttons["idea-card-eco-friendly-cafe"].waitForExistence(timeout: 2))
-        XCTAssertFalse(app.buttons["gallery-add-button"].exists)
+        XCTAssertTrue(app.buttons["new-sparking-button"].exists)
 
-        app.buttons["tab-spark"].tap()
+        app.buttons["new-sparking-button"].tap()
 
-        XCTAssertTrue(app.staticTexts["New Spark"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.staticTexts["New Sparking"].waitForExistence(timeout: 2))
         XCTAssertTrue(app.textFields["composer-input"].exists)
+        XCTAssertFalse(app.buttons["new-sparking-button"].exists)
+        XCTAssertTrue(app.buttons["new-sparking-back-button"].exists)
+
+        app.buttons["new-sparking-back-button"].tap()
+
+        XCTAssertTrue(app.buttons["idea-card-eco-friendly-cafe"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["new-sparking-button"].exists)
     }
 
     @MainActor

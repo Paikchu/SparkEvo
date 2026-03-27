@@ -22,7 +22,7 @@ struct AppShellView: View {
             currentScreen
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if selectedIdea == nil {
+            if selectedIdea == nil, selectedTab != .gallery, selectedTab != .spark {
                 TopBarView(isGallery: selectedTab == .gallery)
             }
         }
@@ -40,14 +40,21 @@ struct AppShellView: View {
                     .frame(width: SparkTheme.contentWidth)
                 }
 
-                FloatingTabBarView(selectedTab: $selectedTab) {
-                    selectedIdea = nil
+                if selectedTab != .spark, selectedIdea == nil {
+                    HStack {
+                        Spacer()
+
+                        FloatingAddButtonView {
+                            selectedTab = .spark
+                            selectedIdea = nil
+                        }
+                    }
+                    .frame(width: SparkTheme.contentWidth)
                 }
-                .frame(width: SparkTheme.dockWidth)
             }
             .frame(maxWidth: .infinity)
             .padding(.top, 12)
-            .padding(.bottom, 8)
+            .padding(.bottom, 12)
             .background(.clear)
         }
         .background(SparkTheme.canvas)
@@ -87,7 +94,10 @@ struct AppShellView: View {
                 }
             }
         case .spark:
-            NewSparkScreen()
+            NewSparkScreen {
+                selectedTab = .gallery
+                selectedIdea = nil
+            }
         case .favorites:
             PlaceholderScreen(
                 title: "Favorites Coming Soon",
@@ -106,9 +116,10 @@ struct AppShellView: View {
 
 struct TopBarView: View {
     let isGallery: Bool
+    var motion: GalleryMotion.HeaderState = .rest
 
     var body: some View {
-        HStack {
+        ZStack {
             HStack(spacing: 10) {
                 Image(systemName: "sparkles")
                     .font(.system(size: 18, weight: .bold))
@@ -119,40 +130,33 @@ struct TopBarView: View {
                     .foregroundStyle(SparkTheme.dark)
                     .tracking(-0.8)
             }
+            .compositingGroup()
+            .offset(y: motion.offsetY)
+            .mask(alignment: .top) {
+                GeometryReader { proxy in
+                    let visibleHeight = proxy.size.height * motion.visibleFraction
+                    let fadeStart = min(visibleHeight, proxy.size.height * motion.fadeStartFraction)
+                    let fadeHeight = max(1, visibleHeight - fadeStart)
 
-            Spacer()
+                    ZStack(alignment: .top) {
+                        Rectangle()
+                            .frame(height: fadeStart)
 
-            HStack(spacing: 14) {
-                Image(systemName: isGallery ? "magnifyingglass" : "square.and.arrow.up")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(.secondary)
-
-                if isGallery {
-                    Circle()
-                        .fill(
-                            LinearGradient(
-                                colors: [Color(red: 0.95, green: 0.96, blue: 0.99), Color.white],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
+                        LinearGradient(
+                            colors: [.white, .clear],
+                            startPoint: .top,
+                            endPoint: .bottom
                         )
-                        .frame(width: 32, height: 32)
-                        .overlay(
-                            Image(systemName: "person.crop.circle")
-                                .font(.system(size: 17, weight: .medium))
-                                .foregroundStyle(.secondary)
-                        )
-                        .overlay(Circle().stroke(Color.white.opacity(0.8), lineWidth: 1))
-                } else {
-                    Image(systemName: "person.crop.circle")
-                        .font(.system(size: 20, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .frame(height: fadeHeight)
+                        .offset(y: fadeStart)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
             }
         }
-        .padding(.horizontal, 32)
+        .frame(maxWidth: .infinity)
         .frame(height: SparkTheme.headerHeight)
-        .background(.ultraThinMaterial)
+        .accessibilityIdentifier("inspirit-header")
     }
 }
 
@@ -190,34 +194,31 @@ struct FloatingComposerView: View {
     }
 }
 
-struct FloatingTabBarView: View {
-    @Binding var selectedTab: AppTab
-    let onSelect: () -> Void
+struct FloatingAddButtonView: View {
+    let onTap: () -> Void
 
     var body: some View {
-        HStack {
-            ForEach(AppTab.allCases) { tab in
-                Button {
-                    selectedTab = tab
-                    onSelect()
-                } label: {
-                    Image(systemName: tab.iconName)
-                        .font(.system(size: 18, weight: selectedTab == tab ? .semibold : .regular))
-                        .foregroundStyle(selectedTab == tab ? Color.blue : .secondary)
-                        .frame(width: 40, height: 40)
-                        .background(selectedTab == tab ? SparkTheme.tabHighlight : .clear, in: Circle())
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier(tab.accessibilityIdentifier)
+        Button(action: onTap) {
+            ZStack {
+                Circle()
+                    .fill(.ultraThinMaterial)
+
+                Circle()
+                    .fill(SparkTheme.dark.opacity(0.28))
+
+                Image(systemName: "plus")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(.white)
             }
+            .frame(width: 56, height: 56)
+            .overlay(
+                Circle()
+                    .stroke(Color.white.opacity(0.34), lineWidth: 1)
+            )
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().stroke(Color.white.opacity(0.2), lineWidth: 1))
-        .shadow(color: .black.opacity(0.05), radius: 25, y: 12)
+        .buttonStyle(.plain)
+        .shadow(color: .black.opacity(0.18), radius: 24, y: 14)
+        .accessibilityIdentifier("new-sparking-button")
     }
 }
 
@@ -225,6 +226,7 @@ struct IdeaCardView: View {
     let idea: InspirationIdea
     let namespace: Namespace.ID
     let isHidden: Bool
+    var motion: GalleryMotion.CardState = .rest
     let onTap: () -> Void
 
     var body: some View {
@@ -289,40 +291,102 @@ struct IdeaCardView: View {
         }
         .buttonStyle(.plain)
         .opacity(isHidden ? 0 : 1)
+        .scaleEffect(x: 1, y: motion.scaleY, anchor: .top)
+        .offset(y: motion.offsetY)
         .accessibilityIdentifier("idea-card-\(idea.slug)")
     }
 }
 
 struct GalleryScreen: View {
+    private static let baseCardSpacing: CGFloat = 32
+
     let ideas: [InspirationIdea]
     let selectedIdeaSlug: String?
     let namespace: Namespace.ID
     let onIdeaTap: (InspirationIdea) -> Void
     let onCreateTap: () -> Void
+    @State private var cardMinYBySlug: [String: CGFloat] = [:]
+    @State private var cardHeightBySlug: [String: CGFloat] = [:]
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
-                LazyVStack(spacing: 32) {
-                    ForEach(ideas) { idea in
-                        IdeaCardView(
-                            idea: idea,
-                            namespace: namespace,
-                            isHidden: selectedIdeaSlug == idea.slug
-                        ) {
-                            onIdeaTap(idea)
-                        }
-                    }
+        let headerMotion = GalleryMotion.headerState(
+            topCardMinY: cardMinYBySlug.values.min() ?? .infinity,
+            headerHeight: SparkTheme.headerHeight
+        )
 
-                    NewConceptPlaceholder(onTap: onCreateTap)
+        ZStack(alignment: .top) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 32) {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(ideas.enumerated()), id: \.element.id) { index, idea in
+                            let motion = GalleryMotion.cardState(
+                                cardMinY: cardMinYBySlug[idea.slug] ?? .infinity,
+                                index: index,
+                                headerHeight: SparkTheme.headerHeight
+                            )
+                            let spacingAfter = GalleryMotion.spacingAfterCard(
+                                baseSpacing: Self.baseCardSpacing,
+                                cardHeight: cardHeightBySlug[idea.slug] ?? 0,
+                                motion: motion
+                            )
+
+                            IdeaCardView(
+                                idea: idea,
+                                namespace: namespace,
+                                isHidden: selectedIdeaSlug == idea.slug,
+                                motion: motion
+                            ) {
+                                onIdeaTap(idea)
+                            }
+                            .background {
+                                GeometryReader { proxy in
+                                    Color.clear
+                                        .preference(
+                                            key: GalleryCardMinYPreferenceKey.self,
+                                            value: [idea.slug: proxy.frame(in: .named("galleryScroll")).minY]
+                                        )
+                                        .preference(
+                                            key: GalleryCardHeightPreferenceKey.self,
+                                            value: [idea.slug: proxy.size.height]
+                                        )
+                                }
+                            }
+                            .padding(.bottom, spacingAfter)
+                            .zIndex(Double(ideas.count - index))
+                        }
+
+                        NewConceptPlaceholder(onTap: onCreateTap)
+                    }
                 }
+                .frame(width: SparkTheme.contentWidth)
+                .padding(.top, SparkTheme.headerHeight + 16)
+                .padding(.bottom, 180)
+                .frame(maxWidth: .infinity)
             }
-            .frame(width: SparkTheme.contentWidth)
-            .padding(.top, 16)
-            .padding(.bottom, 180)
-            .frame(maxWidth: .infinity)
+            .coordinateSpace(name: "galleryScroll")
+            .scrollIndicators(.hidden)
+            .onPreferenceChange(GalleryCardMinYPreferenceKey.self) { cardMinYBySlug = $0 }
+            .onPreferenceChange(GalleryCardHeightPreferenceKey.self) { cardHeightBySlug = $0 }
+
+            TopBarView(isGallery: true, motion: headerMotion)
+                .zIndex(10)
         }
-        .scrollIndicators(.hidden)
+    }
+}
+
+private struct GalleryCardMinYPreferenceKey: PreferenceKey {
+    static var defaultValue: [String: CGFloat] = [:]
+
+    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+private struct GalleryCardHeightPreferenceKey: PreferenceKey {
+    static var defaultValue: [String: CGFloat] = [:]
+
+    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
     }
 }
 
@@ -408,7 +472,7 @@ struct EvolutionScreen: View {
                 }
                 .frame(width: SparkTheme.contentWidth)
                 .padding(.top, 16)
-                .padding(.bottom, 236)
+                .padding(.bottom, 180)
                 .frame(maxWidth: .infinity)
             }
             .scrollIndicators(.hidden)
@@ -453,6 +517,8 @@ struct DetailTopBarView: View {
 }
 
 struct NewSparkScreen: View {
+    let onBack: () -> Void
+
     var body: some View {
         ScrollView {
             VStack(spacing: 24) {
@@ -465,7 +531,7 @@ struct NewSparkScreen: View {
                             .foregroundStyle(SparkTheme.accent)
                     )
 
-                Text("New Spark")
+                Text("New Sparking")
                     .font(SparkTypography.title(30, weight: .black))
                     .foregroundStyle(SparkTheme.ink)
 
@@ -482,6 +548,25 @@ struct NewSparkScreen: View {
             .padding(.horizontal, SparkTheme.outerPadding)
         }
         .scrollIndicators(.hidden)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack {
+                Button(action: onBack) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(SparkTheme.dark)
+                        .frame(width: 36, height: 36)
+                        .background(Color.white.opacity(0.9), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("new-sparking-back-button")
+
+                Spacer()
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
+            .background(.clear)
+        }
     }
 }
 
