@@ -74,18 +74,6 @@ struct MindMapDetailScreen: View {
     let onBack: () -> Void
 
     @State private var mapPrompt = ""
-    @State private var nodePrompt = ""
-    @State private var addPrompt = ""
-    @State private var selectedMode: ChatMode = .map
-    @State private var showingNodePromptSheet = false
-    @State private var showingAddNodeSheet = false
-
-    private enum ChatMode: String, CaseIterable, Identifiable {
-        case map = "Whole Map"
-        case node = "Selected Node"
-
-        var id: String { rawValue }
-    }
 
     var body: some View {
         if let map = model.activeMap {
@@ -131,8 +119,7 @@ struct MindMapDetailScreen: View {
                             document: map,
                             selectedNodeID: model.selectedNodeID,
                             onNodeTap: { nodeID in
-                                model.selectNode(nodeID)
-                                selectedMode = .node
+                                model.selectNode(model.selectedNodeID == nodeID ? nil : nodeID)
                             }
                         )
                         .frame(height: 430)
@@ -145,130 +132,49 @@ struct MindMapDetailScreen: View {
                                 .stroke(SparkTheme.border, lineWidth: 1)
                         )
 
-                        if let selectedNode = model.selectedNode {
-                            VStack(alignment: .leading, spacing: 12) {
-                                HStack {
-                                    Text("Selected Node")
-                                        .font(SparkTypography.body(12, weight: .bold))
-                                        .foregroundStyle(SparkTheme.muted)
-                                        .textCase(.uppercase)
-                                        .tracking(1)
-
-                                    Spacer()
-
-                                    Button("Clear") {
-                                        model.selectNode(nil)
-                                        selectedMode = .map
-                                    }
-                                    .font(SparkTypography.body(12, weight: .semibold))
-                                    .foregroundStyle(SparkTheme.accent)
-                                }
-
-                                Text(selectedNode.title)
-                                    .font(SparkTypography.title(19, weight: .bold))
-                                    .foregroundStyle(SparkTheme.ink)
-
-                                Text(selectedNode.summary)
-                                    .font(SparkTypography.body(14, weight: .medium))
-                                    .foregroundStyle(SparkTheme.muted)
-                                    .lineSpacing(6)
-
-                                HStack(spacing: 12) {
-                                    Button("Edit With AI") {
-                                        nodePrompt = ""
-                                        showingNodePromptSheet = true
-                                    }
-                                    .buttonStyle(.borderedProminent)
-                                    .accessibilityIdentifier("selected-node-edit-button")
-
-                                    Button("Add Child") {
-                                        addPrompt = ""
-                                        showingAddNodeSheet = true
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .accessibilityIdentifier("selected-node-add-button")
-
-                                    Button("Delete") {
-                                        model.deleteSelectedNode()
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .tint(.red)
-                                    .disabled(selectedNode.id == map.rootNodeID)
-                                    .accessibilityIdentifier("selected-node-delete-button")
-                                }
-                            }
-                            .padding(20)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous)
-                                    .stroke(SparkTheme.border, lineWidth: 1)
-                            )
-                        }
-
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack {
-                                Text("AI Chat")
-                                    .font(SparkTypography.body(12, weight: .bold))
-                                    .foregroundStyle(SparkTheme.muted)
-                                    .textCase(.uppercase)
-                                    .tracking(1)
-
-                                Spacer()
-                            }
-
-                            if model.selectedNode != nil {
-                                Picker("Mode", selection: $selectedMode) {
-                                    ForEach(ChatMode.allCases) { mode in
-                                        Text(mode.rawValue).tag(mode)
-                                    }
-                                }
-                                .pickerStyle(.segmented)
-                            }
-
-                            LazyVStack(spacing: 10) {
-                                ForEach(model.activeMap?.chatMessages ?? []) { message in
-                                    ChatBubbleView(message: message)
-                                }
-                            }
-
-                            HStack(alignment: .bottom, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ZStack(alignment: .trailing) {
                                 TextField(
-                                    selectedMode == .node ? "Tell AI how to modify the selected node..." : "Chat with the whole map...",
+                                    MindMapComposerPresentation.placeholder(
+                                        selectedNode: model.selectedNode?.title
+                                    ),
                                     text: $mapPrompt,
                                     axis: .vertical
                                 )
                                 .textFieldStyle(.plain)
                                 .font(SparkTypography.body(14, weight: .medium))
-                                .lineLimit(1...4)
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 14)
+                                .lineLimit(1...2)
+                                .padding(.leading, 22)
+                                .padding(.trailing, 84)
+                                .padding(.vertical, 18)
                                 .accessibilityIdentifier("mindmap-chat-input")
-                                .background(Color.white.opacity(0.92), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                .background(Color.white.opacity(0.92), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                                        .stroke(SparkTheme.border.opacity(0.85), lineWidth: 1)
+                                )
 
                                 Button {
                                     let prompt = mapPrompt
                                     mapPrompt = ""
                                     Task {
-                                        if selectedMode == .node, model.selectedNode != nil {
-                                            await model.sendNodePrompt(prompt)
-                                        } else {
-                                            await model.sendMapPrompt(prompt)
-                                        }
+                                        await model.submitMindMapPrompt(prompt)
                                     }
                                 } label: {
                                     Image(systemName: "paperplane.fill")
-                                        .font(.system(size: 16, weight: .bold))
+                                        .font(.system(size: 18, weight: .bold))
                                         .foregroundStyle(.white)
-                                        .frame(width: 46, height: 46)
-                                        .background(SparkTheme.dark, in: Circle())
+                                        .frame(width: 58, height: 58)
+                                        .background(Color.black.opacity(0.9), in: Circle())
+                                        .shadow(color: .black.opacity(0.14), radius: 12, y: 6)
                                 }
                                 .buttonStyle(.plain)
                                 .disabled(mapPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                                 .accessibilityIdentifier("mindmap-chat-send-button")
+                                .padding(.trailing, 6)
                             }
                         }
-                        .padding(20)
+                        .padding(12)
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous)
@@ -291,36 +197,6 @@ struct MindMapDetailScreen: View {
                 .background(SparkTheme.canvas)
             }
             .background(SparkTheme.canvas.ignoresSafeArea())
-            .sheet(isPresented: $showingNodePromptSheet) {
-                        PromptSheetView(
-                    title: "Edit Selected Node",
-                    message: "Describe how AI should modify this branch.",
-                    text: $nodePrompt,
-                    actionLabel: "Apply",
-                    action: {
-                        let prompt = nodePrompt
-                        nodePrompt = ""
-                        showingNodePromptSheet = false
-                        Task { await model.sendNodePrompt(prompt) }
-                    }
-                        )
-                        .presentationDetents([.medium])
-                    }
-            .sheet(isPresented: $showingAddNodeSheet) {
-                        PromptSheetView(
-                    title: "Add Child Node",
-                    message: "Describe the node or branch you want AI to create under the selected node.",
-                    text: $addPrompt,
-                    actionLabel: "Create",
-                    action: {
-                        let prompt = addPrompt
-                        addPrompt = ""
-                        showingAddNodeSheet = false
-                        Task { await model.addChildNode(prompt: prompt) }
-                    }
-                        )
-                        .presentationDetents([.medium])
-                    }
         }
     }
 }
@@ -351,16 +227,21 @@ private struct MindMapCanvasView: View {
                             let toNode = document.node(id: edge.to)
                         else { continue }
 
-                        let from = project(fromNode.position, in: size, scale: renderedScale, offset: renderedOffset)
-                        let to = project(toNode.position, in: size, scale: renderedScale, offset: renderedOffset)
+                        let fromCenter = project(fromNode.position, in: size, scale: renderedScale, offset: renderedOffset)
+                        let toCenter = project(toNode.position, in: size, scale: renderedScale, offset: renderedOffset)
+                        let fromRect = MindMapNodeLayoutMetrics.frame(for: fromNode, at: fromCenter, scale: renderedScale)
+                        let toRect = MindMapNodeLayoutMetrics.frame(for: toNode, at: toCenter, scale: renderedScale)
+                        let from = MindMapConnectorGeometry.borderAnchor(for: fromRect, toward: toCenter)
+                        let to = MindMapConnectorGeometry.borderAnchor(for: toRect, toward: fromCenter)
                         var path = Path()
                         path.move(to: from)
 
-                        let controlOffset = abs(to.x - from.x) * 0.32
+                        let controlOffset = max(36, abs(to.x - from.x) * 0.34)
+                        let direction = to.x >= from.x ? CGFloat(1) : CGFloat(-1)
                         path.addCurve(
                             to: to,
-                            control1: CGPoint(x: from.x + controlOffset, y: from.y),
-                            control2: CGPoint(x: to.x - controlOffset, y: to.y)
+                            control1: CGPoint(x: from.x + (controlOffset * direction), y: from.y),
+                            control2: CGPoint(x: to.x - (controlOffset * direction), y: to.y)
                         )
 
                         context.stroke(
@@ -380,6 +261,7 @@ private struct MindMapCanvasView: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier(nodeAccessibilityID(for: node))
                     .position(project(node.position, in: proxy.size, scale: renderedScale, offset: renderedOffset))
+                    .scaleEffect(renderedScale)
                     .animation(.spring(response: 0.28, dampingFraction: 0.86), value: node.position)
                     .accessibilityLabel(node.title)
                     .accessibilityHint("Tap to select this node")
@@ -449,6 +331,8 @@ private struct MindMapNodeView: View {
     let isSelected: Bool
 
     var body: some View {
+        let nodeSize = MindMapNodeLayoutMetrics.size(for: node)
+
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 8) {
                 Image(systemName: node.style.icon)
@@ -472,7 +356,8 @@ private struct MindMapNodeView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .frame(width: node.kind == .root ? 228 : 178, alignment: .leading)
+        .frame(width: nodeSize.width, alignment: .leading)
+        .frame(minHeight: nodeSize.height, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .fill(isSelected ? nodeColor.opacity(0.18) : Color.white.opacity(0.92))
@@ -528,41 +413,12 @@ private struct ChatBubbleView: View {
     }
 }
 
-private struct PromptSheetView: View {
-    let title: String
-    let message: String
-    @Binding var text: String
-    let actionLabel: String
-    let action: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text(title)
-                .font(SparkTypography.title(22, weight: .black))
-                .foregroundStyle(SparkTheme.ink)
-
-            Text(message)
-                .font(SparkTypography.body(14, weight: .medium))
-                .foregroundStyle(SparkTheme.muted)
-                .lineSpacing(6)
-
-            TextField("Type here...", text: $text, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(SparkTypography.body(15, weight: .medium))
-                .lineLimit(3...8)
-                .padding(16)
-                .accessibilityIdentifier("prompt-sheet-input")
-                .background(Color.white.opacity(0.92), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-
-            Button(actionLabel, action: action)
-                .buttonStyle(.borderedProminent)
-                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityIdentifier("prompt-sheet-submit-button")
-
-            Spacer()
+enum MindMapComposerPresentation {
+    static func placeholder(selectedNode: String?) -> String {
+        if selectedNode == nil {
+            return "Describe a brand new idea..."
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(SparkTheme.canvas)
+
+        return "Describe what to do with the selected node..."
     }
 }

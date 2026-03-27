@@ -193,6 +193,10 @@ struct MindMapDocument: Identifiable, Codable, Hashable, Sendable {
         nodes.first(where: { $0.id == rootNodeID })
     }
 
+    var userVisibleChatMessages: [MindMapChatMessage] {
+        chatMessages.filter { $0.role == .assistant }
+    }
+
     func node(id: UUID) -> MindMapNode? {
         nodes.first(where: { $0.id == id })
     }
@@ -509,6 +513,64 @@ extension MindMapDocument {
             title: "Layout Fixture",
             status: .ready,
             version: 2,
+            rootNodeID: rootID,
+            nodes: [root] + nodes,
+            edges: edges,
+            chatMessages: [],
+            createdAt: now,
+            updatedAt: now
+        )
+    }
+
+    static func fixtureForDenseLayout() -> MindMapDocument {
+        let now = Date()
+        let mapID = UUID()
+        let rootID = UUID()
+        let childIDs = (0..<8).map { _ in UUID() }
+
+        let root = MindMapNode(
+            id: rootID,
+            mapID: mapID,
+            parentID: nil,
+            kind: .root,
+            title: "Eco-friendly cafe for urban professionals",
+            summary: "A dense branch set used to validate non-overlapping layout behavior under long titles and summaries.",
+            position: .zero,
+            style: .root,
+            importance: 1,
+            source: .ai,
+            metadata: [:],
+            createdAt: now,
+            updatedAt: now
+        )
+
+        let nodes = childIDs.enumerated().map { index, id in
+            MindMapNode(
+                id: id,
+                mapID: mapID,
+                parentID: rootID,
+                kind: index.isMultiple(of: 3) ? .action : .idea,
+                title: "Branch \(index + 1) with a longer title to force wrapping",
+                summary: "This summary is intentionally verbose so the test exercises larger node heights and denser packing around the root node.",
+                position: .zero,
+                style: index.isMultiple(of: 3) ? .action : .idea,
+                importance: 0.7,
+                source: .ai,
+                metadata: [:],
+                createdAt: now,
+                updatedAt: now
+            )
+        }
+
+        let edges = childIDs.map {
+            MindMapEdge(id: UUID(), mapID: mapID, from: rootID, to: $0, relation: .expands, createdAt: now)
+        }
+
+        return MindMapDocument(
+            id: mapID,
+            title: "Dense Layout Fixture",
+            status: .ready,
+            version: 1,
             rootNodeID: rootID,
             nodes: [root] + nodes,
             edges: edges,

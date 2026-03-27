@@ -40,4 +40,39 @@ struct SparkEvoTests {
         #expect(Int(SparkTheme.contentWidthRatio * 100) == 90)
         #expect(SparkTheme.contentWidth > 0)
     }
+
+    @Test func selectedNodePromptInfersDeleteIntent() async throws {
+        let intent = MindMapPromptIntent.resolve(
+            prompt: "请删除这个节点，并清理它下面的内容",
+            hasSelectedNode: true,
+            isRootNodeSelected: false
+        )
+
+        #expect(intent == .deleteNode)
+    }
+
+    @Test func selectedNodePromptInfersAddChildIntent() async throws {
+        let intent = MindMapPromptIntent.resolve(
+            prompt: "给这个节点加一个子节点，写成会员裂变活动",
+            hasSelectedNode: true,
+            isRootNodeSelected: false
+        )
+
+        #expect(intent == .addChild)
+    }
+
+    @Test func userVisibleChatMessagesHideUserPrompts() async throws {
+        let map = MindMapDocument.fixture()
+            .appendingChatMessage(role: .user, content: "delete this node", scope: .node)
+            .appendingChatMessage(role: .assistant, content: "I deleted that node.", scope: .node)
+
+        #expect(map.userVisibleChatMessages.count == 1)
+        #expect(map.userVisibleChatMessages.first?.role == .assistant)
+        #expect(map.userVisibleChatMessages.first?.content == "I deleted that node.")
+    }
+
+    @Test func composerPlaceholderReflectsSelectionContext() async throws {
+        #expect(MindMapComposerPresentation.placeholder(selectedNode: nil) == "Describe a brand new idea...")
+        #expect(MindMapComposerPresentation.placeholder(selectedNode: "Insight 4") == "Describe what to do with the selected node...")
+    }
 }
