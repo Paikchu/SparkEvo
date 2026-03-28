@@ -9,6 +9,7 @@ import CoreFoundation
 import Testing
 @testable import SparkEvo
 
+@MainActor
 struct SparkEvoTests {
 
     @Test func ideaStageBadgeTextMatchesDesignLanguage() async throws {
@@ -74,5 +75,32 @@ struct SparkEvoTests {
     @Test func composerPlaceholderReflectsSelectionContext() async throws {
         #expect(MindMapComposerPresentation.placeholder(selectedNode: nil) == "Describe a brand new idea...")
         #expect(MindMapComposerPresentation.placeholder(selectedNode: "Insight 4") == "Describe what to do with the selected node...")
+    }
+
+    @Test func mindMapCanvasUsesAvailableScreenHeight() async throws {
+        let canvasHeight = MindMapDetailLayout.canvasMinHeight(for: 844)
+
+        #expect(canvasHeight > 430)
+        #expect(canvasHeight == 772)
+    }
+
+    @Test func mindMapComposerKeepsReservedCanvasSpace() async throws {
+        #expect(MindMapDetailLayout.composerReservedHeight >= 140)
+    }
+
+    @Test func galleryExperienceOnlyShowsMindMaps() async throws {
+        #expect(GalleryExperience.sampleIdeasEnabled == false)
+        #expect(GalleryExperience.ideaDetailEnabled == false)
+    }
+
+    @Test func galleryHeaderRespondsToTopCardIntrusion() async throws {
+        let state = GalleryMotion.headerState(
+            topCardMinY: 20,
+            headerHeight: SparkTheme.headerHeight
+        )
+
+        #expect(state.visibleFraction == 0)
+        #expect(state.offsetY < 0)
+        #expect(state.pushProgress == 1)
     }
 }

@@ -6,57 +6,39 @@
 import SwiftUI
 import Observation
 
+enum MindMapDetailLayout {
+    static let topBarHeight: CGFloat = 72
+    static let minimumCanvasHeight: CGFloat = 430
+    static let composerReservedHeight: CGFloat = 168
+
+    static func canvasMinHeight(for screenHeight: CGFloat) -> CGFloat {
+        max(minimumCanvasHeight, screenHeight - topBarHeight)
+    }
+}
+
 struct RecentMindMapCardView: View {
     let map: MindMapDocument
     let onTap: () -> Void
 
-    private var nodeCountText: String {
-        "\(map.nodes.count) nodes"
-    }
-
-    private var actionCountText: String {
-        let actionCount = map.nodes.filter { $0.kind == .action || $0.kind == .task }.count
-        return "\(actionCount) action items"
-    }
-
     var body: some View {
         Button(action: onTap) {
             VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    PillLabel(
-                        text: map.status.rawValue,
-                        foreground: SparkTheme.accent,
-                        fill: SparkTheme.accentFill
-                    )
-
-                    Spacer()
-
-                    Text(map.updatedAt.formatted(date: .abbreviated, time: .shortened))
-                        .font(SparkTypography.body(11, weight: .semibold))
-                        .foregroundStyle(SparkTheme.softText)
-                }
-
                 Text(map.title)
                     .font(SparkTypography.title(20, weight: .black))
                     .foregroundStyle(SparkTheme.ink)
                     .multilineTextAlignment(.leading)
 
-                Text(map.rootNode?.summary ?? "Open this map to continue evolving the spark.")
-                    .font(SparkTypography.body(13, weight: .medium))
-                    .foregroundStyle(SparkTheme.muted)
-                    .lineSpacing(5)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(3)
-
-                HStack(spacing: 12) {
-                    Label(nodeCountText, systemImage: "point.3.connected.trianglepath.dotted")
-                    Label(actionCountText, systemImage: "checkmark.circle")
+                if let summary = map.rootNode?.summary, summary.isEmpty == false {
+                    Text(summary)
+                        .font(SparkTypography.body(13, weight: .medium))
+                        .foregroundStyle(SparkTheme.muted)
+                        .lineSpacing(5)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(3)
                 }
-                .font(SparkTypography.body(11, weight: .semibold))
-                .foregroundStyle(SparkTheme.softText)
             }
             .padding(22)
-            .frame(width: min(320, SparkTheme.contentWidth), alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous)
@@ -69,6 +51,47 @@ struct RecentMindMapCardView: View {
     }
 }
 
+struct GalleryMindMapCardView: View {
+    let map: MindMapDocument
+    var motion: GalleryMotion.CardState = .rest
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(map.title)
+                        .font(SparkTypography.title(20, weight: .black))
+                        .foregroundStyle(SparkTheme.ink)
+                        .multilineTextAlignment(.leading)
+
+                    if let summary = map.rootNode?.summary, summary.isEmpty == false {
+                        Text(summary)
+                            .font(SparkTypography.body(14, weight: .medium))
+                            .foregroundStyle(SparkTheme.muted)
+                            .lineSpacing(6)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(5)
+                    }
+                }
+                .padding(32)
+                .frame(maxWidth: .infinity, minHeight: 228, alignment: .topLeading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous)
+                    .stroke(SparkTheme.border, lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.04), radius: 18, y: 8)
+        }
+        .buttonStyle(.plain)
+        .scaleEffect(x: 1, y: motion.scaleY, anchor: .top)
+        .offset(y: motion.offsetY)
+        .accessibilityIdentifier("mindmap-card-\(map.id.uuidString)")
+    }
+}
+
 struct MindMapDetailScreen: View {
     @Bindable var model: SparkAppModel
     let onBack: () -> Void
@@ -77,62 +100,103 @@ struct MindMapDetailScreen: View {
 
     var body: some View {
         if let map = model.activeMap {
-            VStack(spacing: 0) {
-                HStack(spacing: 12) {
-                    Button(action: onBack) {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(SparkTheme.dark)
-                            .frame(width: 38, height: 38)
-                            .background(Color.white.opacity(0.92), in: Circle())
+            GeometryReader { proxy in
+                let canvasMinHeight = MindMapDetailLayout.canvasMinHeight(for: proxy.size.height)
+
+                VStack(spacing: 0) {
+                    HStack(spacing: 12) {
+                        Button(action: onBack) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(SparkTheme.dark)
+                                .frame(width: 38, height: 38)
+                                .background(Color.white.opacity(0.92), in: Circle())
+                        }
+                        .buttonStyle(.plain)
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(map.title)
+                                .font(SparkTypography.title(20, weight: .black))
+                                .foregroundStyle(SparkTheme.ink)
+                                .lineLimit(1)
+                        }
+
+                        Spacer()
+
+                        if model.isMutatingMap || model.isGeneratingMap {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
                     }
-                    .buttonStyle(.plain)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 14)
+                    .padding(.bottom, 14)
+                    .background(.ultraThinMaterial)
+                    .accessibilityIdentifier("mindmap-detail-screen")
 
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(map.title)
-                            .font(SparkTypography.title(20, weight: .black))
-                            .foregroundStyle(SparkTheme.ink)
-                            .lineLimit(1)
-
-                        Text("Canvas mind map with AI chat, node edit, add, delete, and auto rebalance.")
-                            .font(SparkTypography.body(12, weight: .medium))
-                            .foregroundStyle(SparkTheme.muted)
-                            .lineLimit(2)
-                    }
-
-                    Spacer()
-
-                    if model.isMutatingMap || model.isGeneratingMap {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-                }
-                .padding(.horizontal, 24)
-                .padding(.top, 14)
-                .padding(.bottom, 14)
-                .background(.ultraThinMaterial)
-                .accessibilityIdentifier("mindmap-detail-screen")
-
-                ScrollView {
-                    VStack(spacing: 18) {
+                    ZStack(alignment: .bottom) {
                         MindMapCanvasView(
                             document: map,
                             selectedNodeID: model.selectedNodeID,
+                            bottomInset: MindMapDetailLayout.composerReservedHeight,
                             onNodeTap: { nodeID in
                                 model.selectNode(model.selectedNodeID == nodeID ? nil : nodeID)
                             }
                         )
-                        .frame(height: 430)
-                        .background(
-                            RoundedRectangle(cornerRadius: SparkTheme.largeCardRadius, style: .continuous)
-                                .fill(Color.white.opacity(0.72))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: SparkTheme.largeCardRadius, style: .continuous)
-                                .stroke(SparkTheme.border, lineWidth: 1)
-                        )
+                        .frame(width: SparkTheme.contentWidth)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .frame(minHeight: canvasMinHeight, alignment: .top)
+                        .padding(.top, 18)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .background(SparkTheme.canvas)
 
-                        VStack(alignment: .leading, spacing: 0) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            if let errorMessage = model.errorMessage {
+                                Text(errorMessage)
+                                    .font(SparkTypography.body(13, weight: .semibold))
+                                    .foregroundStyle(.red)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+
+                            if let selectedNode = model.selectedNode, let activeMap = model.activeMap {
+                                HStack(spacing: 10) {
+                                    Button {
+                                        mapPrompt = "Add a child node with a clear next step under \(selectedNode.title)."
+                                        Task {
+                                            let prompt = mapPrompt
+                                            mapPrompt = ""
+                                            await model.addChildNode(prompt: prompt)
+                                        }
+                                    } label: {
+                                        Label("Add Child", systemImage: "plus.circle.fill")
+                                            .font(SparkTypography.body(13, weight: .bold))
+                                            .foregroundStyle(SparkTheme.ink)
+                                            .padding(.horizontal, 14)
+                                            .padding(.vertical, 10)
+                                            .background(Color.white.opacity(0.92), in: Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityIdentifier("mindmap-add-child-button")
+
+                                    if selectedNode.id != activeMap.rootNodeID {
+                                        Button(role: .destructive) {
+                                            Task {
+                                                await model.deleteSelectedNode(prompt: "Delete the selected node.")
+                                            }
+                                        } label: {
+                                            Label("Delete", systemImage: "trash.fill")
+                                                .font(SparkTypography.body(13, weight: .bold))
+                                                .foregroundStyle(.red)
+                                                .padding(.horizontal, 14)
+                                                .padding(.vertical, 10)
+                                                .background(Color.white.opacity(0.92), in: Capsule())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityIdentifier("mindmap-delete-node-button")
+                                    }
+                                }
+                            }
+
                             ZStack(alignment: .trailing) {
                                 TextField(
                                     MindMapComposerPresentation.placeholder(
@@ -148,10 +212,10 @@ struct MindMapDetailScreen: View {
                                 .padding(.trailing, 84)
                                 .padding(.vertical, 18)
                                 .accessibilityIdentifier("mindmap-chat-input")
-                                .background(Color.white.opacity(0.92), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                                .background(Color.white, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 28, style: .continuous)
-                                        .stroke(SparkTheme.border.opacity(0.85), lineWidth: 1)
+                                        .stroke(SparkTheme.border.opacity(0.5), lineWidth: 1)
                                 )
 
                                 Button {
@@ -174,26 +238,12 @@ struct MindMapDetailScreen: View {
                                 .padding(.trailing, 6)
                             }
                         }
-                        .padding(12)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous)
-                                .stroke(SparkTheme.border, lineWidth: 1)
-                        )
-
-                        if let errorMessage = model.errorMessage {
-                            Text(errorMessage)
-                                .font(SparkTypography.body(13, weight: .semibold))
-                                .foregroundStyle(.red)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
+                        .frame(width: SparkTheme.contentWidth)
+                        .padding(.bottom, 24)
                     }
-                    .frame(width: SparkTheme.contentWidth)
-                    .padding(.top, 18)
-                    .padding(.bottom, 44)
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .clipped()
                 }
-                .scrollIndicators(.hidden)
                 .background(SparkTheme.canvas)
             }
             .background(SparkTheme.canvas.ignoresSafeArea())
@@ -204,6 +254,7 @@ struct MindMapDetailScreen: View {
 private struct MindMapCanvasView: View {
     let document: MindMapDocument
     let selectedNodeID: UUID?
+    let bottomInset: CGFloat
     let onNodeTap: (UUID) -> Void
 
     @State private var scale: CGFloat = 1
@@ -296,9 +347,10 @@ private struct MindMapCanvasView: View {
     }
 
     private func project(_ point: MindMapPoint, in size: CGSize, scale: CGFloat, offset: CGSize) -> CGPoint {
-        CGPoint(
+        let visibleHeight = max(0, size.height - bottomInset)
+        return CGPoint(
             x: (size.width / 2) + (point.x * scale) + offset.width,
-            y: (size.height / 2) + (point.y * scale) + offset.height
+            y: (visibleHeight / 2) + (point.y * scale) + offset.height
         )
     }
 

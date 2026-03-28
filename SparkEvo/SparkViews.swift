@@ -5,32 +5,42 @@
 
 import SwiftUI
 
+enum GalleryExperience {
+    static let sampleIdeasEnabled = false
+    static let ideaDetailEnabled = false
+}
+
 struct AppShellView: View {
-    @Namespace private var detailTransition
     @State private var appModel = SparkAppModel()
     @State private var selectedTab: AppTab = .gallery
-    @State private var selectedIdea: InspirationIdea?
 
     var body: some View {
         ZStack {
             SparkBackground()
-
-            currentScreen
+            if appModel.authState.isSignedIn {
+                currentScreen
+            } else {
+                AuthenticationScreen(model: appModel)
+            }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if selectedIdea == nil, appModel.activeMap == nil, selectedTab != .gallery, selectedTab != .spark {
+            if appModel.authState.isSignedIn,
+               appModel.activeMap == nil,
+               selectedTab != .gallery,
+               selectedTab != .spark {
                 TopBarView(isGallery: selectedTab == .gallery)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 16) {
-                if selectedTab != .spark, selectedIdea == nil, appModel.activeMap == nil {
+                if appModel.authState.isSignedIn,
+                   selectedTab != .spark,
+                   appModel.activeMap == nil {
                     HStack {
                         Spacer()
 
                         FloatingAddButtonView {
                             selectedTab = .spark
-                            selectedIdea = nil
                         }
                     }
                     .frame(width: SparkTheme.contentWidth)
@@ -42,6 +52,9 @@ struct AppShellView: View {
             .background(.clear)
         }
         .background(SparkTheme.canvas)
+        .task {
+            await appModel.restoreSession()
+        }
     }
 
     @ViewBuilder
@@ -50,19 +63,7 @@ struct AppShellView: View {
         case .gallery:
             ZStack {
                 GalleryScreen(
-                    ideas: InspirationIdea.sampleIdeas,
                     recentMaps: appModel.recentMaps,
-                    selectedIdeaSlug: selectedIdea?.slug,
-                    namespace: detailTransition,
-                    onIdeaTap: { idea in
-                        withAnimation(.spring(response: 0.5, dampingFraction: 0.88)) {
-                            selectedIdea = idea
-                        }
-                    },
-                    onCreateTap: {
-                        selectedTab = .spark
-                        selectedIdea = nil
-                    },
                     onMapTap: { map in
                         withAnimation(.spring(response: 0.5, dampingFraction: 0.88)) {
                             appModel.openMap(map)
@@ -77,17 +78,6 @@ struct AppShellView: View {
                         }
                     }
                     .zIndex(2)
-                } else if let idea = selectedIdea {
-                    EvolutionScreen(
-                        idea: idea,
-                        namespace: detailTransition,
-                        onBack: {
-                            withAnimation(.spring(response: 0.5, dampingFraction: 0.9)) {
-                                selectedIdea = nil
-                            }
-                        }
-                    )
-                    .zIndex(1)
                 }
             }
         case .spark:
@@ -97,14 +87,11 @@ struct AppShellView: View {
                 errorMessage: appModel.errorMessage,
                 onBack: {
                     selectedTab = .gallery
-                    selectedIdea = nil
                 },
                 onSubmit: {
                     Task {
                         await appModel.createMindMapFromDraft()
-                        if appModel.activeMap != nil {
-                            selectedTab = .gallery
-                        }
+                        selectedTab = .gallery
                     }
                 }
             )
@@ -121,6 +108,95 @@ struct AppShellView: View {
                 symbol: "person.crop.circle.fill"
             )
         }
+    }
+}
+
+struct AuthenticationScreen: View {
+    @Bindable var model: SparkAppModel
+
+    var body: some View {
+        VStack(spacing: 22) {
+            Circle()
+                .fill(SparkTheme.accentFill)
+                .frame(width: 68, height: 68)
+                .overlay(
+                    Image(systemName: "brain.head.profile")
+                        .font(.system(size: 30, weight: .semibold))
+                        .foregroundStyle(SparkTheme.accent)
+                )
+
+            Text("Sign in to SparkEvo")
+                .font(SparkTypography.title(30, weight: .black))
+                .foregroundStyle(SparkTheme.ink)
+
+            Text("Use your email code to generate, revisit, and keep editing your mind maps across devices.")
+                .font(SparkTypography.body(16, weight: .medium))
+                .foregroundStyle(SparkTheme.muted)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 320)
+
+            VStack(spacing: 14) {
+                TextField("Email address", text: $model.authEmail)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.emailAddress)
+                    .autocorrectionDisabled()
+                    .padding(18)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .accessibilityIdentifier("auth-email-input")
+
+                if case .awaitingCode = model.authState {
+                    TextField("6-digit code", text: $model.authCode)
+                        .keyboardType(.numberPad)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .padding(18)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .accessibilityIdentifier("auth-code-input")
+                }
+
+                if let errorMessage = model.errorMessage, errorMessage.isEmpty == false {
+                    Text(errorMessage)
+                        .font(SparkTypography.body(13, weight: .semibold))
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                Button {
+                    Task {
+                        if case .awaitingCode = model.authState {
+                            await model.verifyEmailOTP()
+                        } else {
+                            await model.sendEmailOTP()
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 12) {
+                        if model.isAuthenticating {
+                            ProgressView().tint(.white)
+                        }
+                        Text(buttonTitle)
+                    }
+                    .font(SparkTypography.body(15, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
+                    .background(SparkTheme.dark, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("auth-primary-button")
+            }
+            .frame(width: SparkTheme.contentWidth)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, SparkTheme.outerPadding)
+        .padding(.bottom, 80)
+    }
+
+    private var buttonTitle: String {
+        if case .awaitingCode = model.authState {
+            return "Verify Email Code"
+        }
+        return "Send Email Code"
     }
 }
 
@@ -232,166 +308,55 @@ struct FloatingAddButtonView: View {
     }
 }
 
-struct IdeaCardView: View {
-    let idea: InspirationIdea
-    let namespace: Namespace.ID
-    let isHidden: Bool
-    var motion: GalleryMotion.CardState = .rest
-    let onTap: () -> Void
-
-    var body: some View {
-        Button(action: onTap) {
-            VStack(alignment: .leading, spacing: 0) {
-                ZStack(alignment: .topTrailing) {
-                    Image(idea.imageName)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(height: 224)
-                        .frame(maxWidth: .infinity)
-                        .clipShape(RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous))
-                        .matchedGeometryEffect(id: "image-\(idea.slug)", in: namespace)
-
-                    Text(idea.stage.badgeText)
-                        .font(SparkTypography.body(10, weight: .bold))
-                        .foregroundStyle(Color.primary.opacity(0.85))
-                        .textCase(.uppercase)
-                        .tracking(1.0)
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 5)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .overlay(Capsule().stroke(Color.black.opacity(0.05), lineWidth: 1))
-                        .padding(16)
-                        .matchedGeometryEffect(id: "badge-\(idea.slug)", in: namespace)
-                }
-
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(idea.title)
-                        .font(SparkTypography.title(20, weight: .bold))
-                        .foregroundStyle(Color(red: 0.1, green: 0.1, blue: 0.1))
-
-                    Text(idea.summary)
-                        .font(SparkTypography.body(14))
-                        .foregroundStyle(Color(red: 0.37, green: 0.39, blue: 0.41))
-                        .lineSpacing(5)
-
-                    HStack(spacing: 16) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "calendar")
-                            Text(idea.dateText)
-                        }
-
-                        HStack(spacing: 6) {
-                            Image(systemName: "heart")
-                            Text(idea.statText)
-                        }
-                    }
-                    .font(SparkTypography.body(12, weight: .medium))
-                    .foregroundStyle(SparkTheme.softText)
-                }
-                .padding(32)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous)
-                    .stroke(SparkTheme.border, lineWidth: 1)
-            )
-            .shadow(color: .black.opacity(0.04), radius: 18, y: 8)
-            .matchedGeometryEffect(id: "card-\(idea.slug)", in: namespace)
-        }
-        .buttonStyle(.plain)
-        .opacity(isHidden ? 0 : 1)
-        .scaleEffect(x: 1, y: motion.scaleY, anchor: .top)
-        .offset(y: motion.offsetY)
-        .accessibilityIdentifier("idea-card-\(idea.slug)")
-    }
-}
-
 struct GalleryScreen: View {
     private static let baseCardSpacing: CGFloat = 32
 
-    let ideas: [InspirationIdea]
     let recentMaps: [MindMapDocument]
-    let selectedIdeaSlug: String?
-    let namespace: Namespace.ID
-    let onIdeaTap: (InspirationIdea) -> Void
-    let onCreateTap: () -> Void
     let onMapTap: (MindMapDocument) -> Void
-    @State private var cardMinYBySlug: [String: CGFloat] = [:]
-    @State private var cardHeightBySlug: [String: CGFloat] = [:]
+    @State private var cardMinYByID: [UUID: CGFloat] = [:]
+    @State private var cardHeightByID: [UUID: CGFloat] = [:]
 
     var body: some View {
         let headerMotion = GalleryMotion.headerState(
-            topCardMinY: cardMinYBySlug.values.min() ?? .infinity,
+            topCardMinY: cardMinYByID.values.min() ?? .infinity,
             headerHeight: SparkTheme.headerHeight
         )
 
         ZStack(alignment: .top) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 32) {
-                    if recentMaps.isEmpty == false {
-                        VStack(alignment: .leading, spacing: 16) {
-                            Text("Recent Mind Maps")
-                                .font(SparkTypography.title(28, weight: .black))
-                                .foregroundStyle(SparkTheme.ink)
-
-                            Text("Open the generated maps from your recent sparks and continue editing them on the canvas.")
-                                .font(SparkTypography.body(14, weight: .medium))
-                                .foregroundStyle(SparkTheme.muted)
-                                .lineSpacing(5)
-
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 18) {
-                                    ForEach(recentMaps) { map in
-                                        RecentMindMapCardView(map: map) {
-                                            onMapTap(map)
-                                        }
-                                    }
-                                }
-                                .padding(.vertical, 4)
-                            }
-                        }
-                    }
-
                     LazyVStack(spacing: 0) {
-                        ForEach(Array(ideas.enumerated()), id: \.element.id) { index, idea in
+                        ForEach(Array(recentMaps.enumerated()), id: \.element.id) { index, map in
                             let motion = GalleryMotion.cardState(
-                                cardMinY: cardMinYBySlug[idea.slug] ?? .infinity,
+                                cardMinY: cardMinYByID[map.id] ?? .infinity,
                                 index: index,
                                 headerHeight: SparkTheme.headerHeight
                             )
                             let spacingAfter = GalleryMotion.spacingAfterCard(
                                 baseSpacing: Self.baseCardSpacing,
-                                cardHeight: cardHeightBySlug[idea.slug] ?? 0,
+                                cardHeight: cardHeightByID[map.id] ?? 0,
                                 motion: motion
                             )
 
-                            IdeaCardView(
-                                idea: idea,
-                                namespace: namespace,
-                                isHidden: selectedIdeaSlug == idea.slug,
-                                motion: motion
-                            ) {
-                                onIdeaTap(idea)
+                            GalleryMindMapCardView(map: map, motion: motion) {
+                                onMapTap(map)
                             }
                             .background {
                                 GeometryReader { proxy in
                                     Color.clear
                                         .preference(
                                             key: GalleryCardMinYPreferenceKey.self,
-                                            value: [idea.slug: proxy.frame(in: .named("galleryScroll")).minY]
+                                            value: [map.id: proxy.frame(in: .named("galleryScroll")).minY]
                                         )
                                         .preference(
                                             key: GalleryCardHeightPreferenceKey.self,
-                                            value: [idea.slug: proxy.size.height]
+                                            value: [map.id: proxy.size.height]
                                         )
                                 }
                             }
                             .padding(.bottom, spacingAfter)
-                            .zIndex(Double(ideas.count - index))
+                            .zIndex(Double(recentMaps.count - index))
                         }
-
-                        NewConceptPlaceholder(onTap: onCreateTap)
                     }
                 }
                 .frame(width: SparkTheme.contentWidth)
@@ -401,8 +366,8 @@ struct GalleryScreen: View {
             }
             .coordinateSpace(name: "galleryScroll")
             .scrollIndicators(.hidden)
-            .onPreferenceChange(GalleryCardMinYPreferenceKey.self) { cardMinYBySlug = $0 }
-            .onPreferenceChange(GalleryCardHeightPreferenceKey.self) { cardHeightBySlug = $0 }
+            .onPreferenceChange(GalleryCardMinYPreferenceKey.self) { cardMinYByID = $0 }
+            .onPreferenceChange(GalleryCardHeightPreferenceKey.self) { cardHeightByID = $0 }
 
             TopBarView(isGallery: true, motion: headerMotion)
                 .zIndex(10)
@@ -411,144 +376,18 @@ struct GalleryScreen: View {
 }
 
 private struct GalleryCardMinYPreferenceKey: PreferenceKey {
-    static var defaultValue: [String: CGFloat] = [:]
+    static var defaultValue: [UUID: CGFloat] = [:]
 
-    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+    static func reduce(value: inout [UUID: CGFloat], nextValue: () -> [UUID: CGFloat]) {
         value.merge(nextValue(), uniquingKeysWith: { _, new in new })
     }
 }
 
 private struct GalleryCardHeightPreferenceKey: PreferenceKey {
-    static var defaultValue: [String: CGFloat] = [:]
+    static var defaultValue: [UUID: CGFloat] = [:]
 
-    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+    static func reduce(value: inout [UUID: CGFloat], nextValue: () -> [UUID: CGFloat]) {
         value.merge(nextValue(), uniquingKeysWith: { _, new in new })
-    }
-}
-
-struct EvolutionScreen: View {
-    let idea: InspirationIdea
-    let namespace: Namespace.ID
-    let onBack: () -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            DetailTopBarView(idea: idea, onBack: onBack)
-
-            ScrollView {
-                VStack {
-                    VStack(alignment: .leading, spacing: 24) {
-                        ZStack(alignment: .topTrailing) {
-                            Image(idea.imageName)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(height: 280)
-                                .frame(maxWidth: .infinity)
-                                .clipShape(RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous))
-                                .matchedGeometryEffect(id: "image-\(idea.slug)", in: namespace)
-
-                            Text(idea.stage.badgeText)
-                                .font(SparkTypography.body(10, weight: .bold))
-                                .foregroundStyle(Color.primary.opacity(0.85))
-                                .textCase(.uppercase)
-                                .tracking(1.0)
-                                .padding(.horizontal, 13)
-                                .padding(.vertical, 5)
-                                .background(.ultraThinMaterial, in: Capsule())
-                                .overlay(Capsule().stroke(Color.black.opacity(0.05), lineWidth: 1))
-                                .padding(16)
-                                .matchedGeometryEffect(id: "badge-\(idea.slug)", in: namespace)
-                        }
-
-                        VStack(alignment: .leading, spacing: 14) {
-                            Text(idea.detailTitle)
-                                .font(SparkTypography.title(24, weight: .bold))
-                                .foregroundStyle(SparkTheme.ink)
-
-                            Text(idea.summary)
-                                .font(SparkTypography.body(14))
-                                .foregroundStyle(SparkTheme.muted)
-                                .lineSpacing(8)
-
-                            HStack(spacing: 16) {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "calendar")
-                                    Text(idea.dateText)
-                                }
-
-                                HStack(spacing: 6) {
-                                    Image(systemName: "heart")
-                                    Text(idea.statText)
-                                }
-                            }
-                            .font(SparkTypography.body(12, weight: .medium))
-                            .foregroundStyle(SparkTheme.softText)
-                        }
-
-                        if !idea.targetMarket.isEmpty || !idea.keyUSP.isEmpty {
-                            HStack(spacing: 16) {
-                                DetailChip(title: "Target Market", value: idea.targetMarket)
-                                DetailChip(title: "Key USP", value: idea.keyUSP)
-                            }
-                        }
-
-                        Text(idea.longDescription)
-                            .font(SparkTypography.body(14, weight: .medium))
-                            .foregroundStyle(SparkTheme.muted)
-                            .lineSpacing(9)
-                    }
-                    .padding(32)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: SparkTheme.largeCardRadius, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: SparkTheme.largeCardRadius, style: .continuous)
-                            .stroke(SparkTheme.border, lineWidth: 1)
-                    )
-                    .shadow(color: .black.opacity(0.05), radius: 24, y: 8)
-                    .matchedGeometryEffect(id: "card-\(idea.slug)", in: namespace)
-                }
-                .frame(width: SparkTheme.contentWidth)
-                .padding(.top, 16)
-                .padding(.bottom, 180)
-                .frame(maxWidth: .infinity)
-            }
-            .scrollIndicators(.hidden)
-        }
-        .background(SparkTheme.canvas.ignoresSafeArea())
-        .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
-    }
-}
-
-struct DetailTopBarView: View {
-    let idea: InspirationIdea
-    let onBack: () -> Void
-
-    var body: some View {
-        HStack {
-            Button(action: onBack) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(SparkTheme.dark)
-                    .frame(width: 36, height: 36)
-                    .background(Color.white.opacity(0.9), in: Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("detail-back-button")
-
-            Spacer()
-
-            ShareLink(item: "\(idea.detailTitle)\n\n\(idea.longDescription)") {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(SparkTheme.dark)
-                    .frame(width: 36, height: 36)
-                    .background(Color.white.opacity(0.9), in: Circle())
-            }
-            .accessibilityIdentifier("detail-share-button")
-        }
-        .padding(.horizontal, 24)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
-        .background(.ultraThinMaterial)
     }
 }
 
@@ -560,95 +399,93 @@ struct NewSparkScreen: View {
     let onSubmit: () -> Void
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 24) {
-                VStack(spacing: 18) {
-                    Circle()
-                        .fill(SparkTheme.accentFill)
-                        .frame(width: 64, height: 64)
-                        .overlay(
-                            Image(systemName: "sparkles")
-                                .font(.system(size: 28, weight: .medium))
-                                .foregroundStyle(SparkTheme.accent)
-                        )
-
-                    Text("New Sparking")
-                        .font(SparkTypography.title(30, weight: .black))
-                        .foregroundStyle(SparkTheme.ink)
-
-                    Text("Describe your daily thought, then let Spark expand it into an actionable, editable mind map.")
-                        .font(SparkTypography.body(18, weight: .medium))
-                        .foregroundStyle(SparkTheme.muted)
-                        .multilineTextAlignment(.center)
-                        .lineSpacing(7)
-                        .frame(maxWidth: 334)
-                }
-
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Today’s Spark")
-                        .font(SparkTypography.body(12, weight: .bold))
-                        .foregroundStyle(SparkTheme.muted)
-                        .textCase(.uppercase)
-                        .tracking(1)
-
-                    TextField(
-                        "Describe the idea, opportunity, question, or tension you want to expand...",
-                        text: $text,
-                        axis: .vertical
-                    )
-                    .textFieldStyle(.plain)
-                    .font(SparkTypography.body(16, weight: .medium))
-                    .lineLimit(8...14)
-                    .padding(20)
-                    .accessibilityIdentifier("composer-input")
-                    .background(Color.white.opacity(0.92), in: RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous)
-                            .stroke(SparkTheme.border, lineWidth: 1)
-                    )
-
-                    HStack(spacing: 12) {
-                        Label("AI analysis", systemImage: "brain")
-                        Label("Canvas detail", systemImage: "point.3.connected.trianglepath.dotted")
-                    }
-                    .font(SparkTypography.body(12, weight: .semibold))
-                    .foregroundStyle(SparkTheme.softText)
-
-                    if let errorMessage, errorMessage.isEmpty == false {
-                        Text(errorMessage)
-                            .font(SparkTypography.body(13, weight: .semibold))
-                            .foregroundStyle(.red)
-                    }
-
-                    Button(action: onSubmit) {
-                        HStack(spacing: 12) {
-                            if isSubmitting {
-                                ProgressView()
-                                    .tint(.white)
-                            } else {
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: 24) {
+                    VStack(spacing: 18) {
+                        Circle()
+                            .fill(SparkTheme.accentFill)
+                            .frame(width: 64, height: 64)
+                            .overlay(
                                 Image(systemName: "sparkles")
-                            }
+                                    .font(.system(size: 28, weight: .medium))
+                                    .foregroundStyle(SparkTheme.accent)
+                            )
 
-                            Text(isSubmitting ? "Generating..." : "Generate Mind Map")
-                        }
-                        .font(SparkTypography.body(15, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(SparkTheme.dark, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        Text("New Sparking")
+                            .font(SparkTypography.title(30, weight: .black))
+                            .foregroundStyle(SparkTheme.ink)
+
+                        Text("Describe your daily thought, then let Spark expand it into an actionable, editable mind map.")
+                            .font(SparkTypography.body(18, weight: .medium))
+                            .foregroundStyle(SparkTheme.muted)
+                            .multilineTextAlignment(.center)
+                            .lineSpacing(7)
+                            .frame(maxWidth: 334)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSubmitting)
-                    .accessibilityIdentifier("generate-mindmap-button")
+
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("Today’s Spark")
+                            .font(SparkTypography.body(12, weight: .bold))
+                            .foregroundStyle(SparkTheme.muted)
+                            .textCase(.uppercase)
+                            .tracking(1)
+
+                        TextField(
+                            "Describe the idea, opportunity, question, or tension you want to expand...",
+                            text: $text,
+                            axis: .vertical
+                        )
+                        .textFieldStyle(.plain)
+                        .font(SparkTypography.body(16, weight: .medium))
+                        .lineLimit(8...14)
+                        .padding(20)
+                        .accessibilityIdentifier("composer-input")
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous))
+
+                        HStack(spacing: 12) {
+                            Label("AI analysis", systemImage: "brain")
+                            Label("Canvas detail", systemImage: "point.3.connected.trianglepath.dotted")
+                        }
+                        .font(SparkTypography.body(12, weight: .semibold))
+                        .foregroundStyle(SparkTheme.softText)
+
+                        if let errorMessage, errorMessage.isEmpty == false {
+                            Text(errorMessage)
+                                .font(SparkTypography.body(13, weight: .semibold))
+                                .foregroundStyle(.red)
+                        }
+
+                        Button(action: onSubmit) {
+                            HStack(spacing: 12) {
+                                if isSubmitting {
+                                    ProgressView()
+                                        .tint(.white)
+                                } else {
+                                    Image(systemName: "sparkles")
+                                }
+
+                                Text(isSubmitting ? "Generating..." : "Generate Mind Map")
+                            }
+                            .font(SparkTypography.body(15, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                            .background(SparkTheme.dark, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSubmitting)
+                        .accessibilityIdentifier("generate-mindmap-button")
+                    }
+                    .frame(width: SparkTheme.contentWidth)
                 }
-                .frame(width: SparkTheme.contentWidth)
+                .frame(maxWidth: .infinity)
+                .padding(.top, max(proxy.size.height * 0.2, 132))
+                .padding(.bottom, 180)
+                .padding(.horizontal, SparkTheme.outerPadding)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.top, 132)
-            .padding(.bottom, 180)
-            .padding(.horizontal, SparkTheme.outerPadding)
+            .scrollIndicators(.hidden)
         }
-        .scrollIndicators(.hidden)
         .safeAreaInset(edge: .top, spacing: 0) {
             HStack {
                 Button(action: onBack) {
@@ -749,38 +586,6 @@ struct PillLabel: View {
             .padding(.vertical, 8)
             .background(fill, in: Capsule())
             .overlay(Capsule().stroke(foreground.opacity(0.12), lineWidth: 1))
-    }
-}
-
-struct NewConceptPlaceholder: View {
-    let onTap: () -> Void
-
-    var body: some View {
-        Button(action: onTap) {
-            VStack(spacing: 16) {
-                Circle()
-                    .fill(Color(.systemGray6))
-                    .frame(width: 64, height: 64)
-                    .overlay(
-                        Image(systemName: "plus")
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(.secondary)
-                    )
-
-                Text("NEW CONCEPT")
-                    .font(SparkTypography.body(12, weight: .bold))
-                    .foregroundStyle(Color(red: 0.15, green: 0.15, blue: 0.15))
-                    .tracking(1.2)
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 196)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: SparkTheme.cardRadius, style: .continuous)
-                    .stroke(Color(.systemGray4), style: StrokeStyle(lineWidth: 2, dash: [8, 8]))
-            )
-        }
-        .buttonStyle(.plain)
     }
 }
 

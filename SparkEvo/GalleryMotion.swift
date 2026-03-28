@@ -6,6 +6,8 @@
 import CoreGraphics
 
 enum GalleryMotion {
+    static let headerHideDistance: CGFloat = 48
+
     struct HeaderState: Equatable {
         let pushProgress: CGFloat
         let offsetY: CGFloat
@@ -28,13 +30,28 @@ enum GalleryMotion {
         static let rest = CardState(pushProgress: 0, offsetY: 0, scaleY: 1)
     }
 
+    static func headerState(scrollOffsetY: CGFloat) -> HeaderState {
+        guard scrollOffsetY.isFinite, scrollOffsetY > 0 else {
+            return .rest
+        }
+
+        let progress = clamp(scrollOffsetY / headerHideDistance)
+
+        return HeaderState(
+            pushProgress: progress,
+            offsetY: -26 * progress,
+            visibleFraction: 1 - progress,
+            fadeStartFraction: max(0, 1 - (1.05 * progress))
+        )
+    }
+
     static func headerState(topCardMinY: CGFloat, headerHeight: CGFloat) -> HeaderState {
         guard topCardMinY.isFinite else {
             return .rest
         }
 
         let triggerTop = headerHeight + 28
-        let progress = clamp((triggerTop - topCardMinY) / 72)
+        let progress = clamp((triggerTop - topCardMinY) / 60)
 
         return HeaderState(
             pushProgress: progress,
