@@ -5,6 +5,7 @@
 
 import Foundation
 import Observation
+import Supabase
 
 enum MindMapPromptIntent: Equatable {
     case map
@@ -43,21 +44,46 @@ enum MindMapPromptIntent: Equatable {
     }
 }
 
+enum AuthenticationState: Equatable {
+    case loading
+    case signedOut
+    case awaitingCode(email: String)
+    case signedIn(email: String?)
+
+    var isSignedIn: Bool {
+        if case .signedIn = self {
+            return true
+        }
+        return false
+    }
+}
+
 @Observable
+@MainActor
 final class SparkAppModel {
-    var generatedMaps: [MindMapDocument]
+    var generatedMaps: [MindMapDocument] = []
     var activeMap: MindMapDocument?
     var sparkDraft: String = ""
     var isGeneratingMap = false
     var isMutatingMap = false
+    var isLoadingMaps = false
     var errorMessage: String?
     var selectedNodeID: UUID?
 
-    private let service: MindMapServicing
+    var authState: AuthenticationState = .loading
+    var authEmail: String = ""
+    var authCode: String = ""
+    var isAuthenticating = false
 
-    init(service: MindMapServicing = MockMindMapService()) {
-        self.service = service
-        self.generatedMaps = service.bootstrapMaps()
+    private let service: MindMapServicing
+    private let supabase: SupabaseClient
+
+    init(
+        service: MindMapServicing? = nil,
+        supabase: SupabaseClient? = nil
+    ) {
+        self.service = service ?? SupabaseMindMapService()
+        self.supabase = supabase ?? SupabaseClientProvider.shared
     }
 
     var recentMaps: [MindMapDocument] {
@@ -67,6 +93,115 @@ final class SparkAppModel {
     var selectedNode: MindMapNode? {
         guard let activeMap, let selectedNodeID else { return nil }
         return activeMap.node(id: selectedNodeID)
+    }
+
+    static func emailOTPVerificationTypes(for state: AuthenticationState) -> [EmailOTPType] {
+        switch state {
+        case .awaitingCode:
+            return [.email, .signup]
+        default:
+            return [.email]
+        }
+    }
+
+    func restoreSession() async {
+        if authState != .loading { return }
+        isAuthenticating = true
+        defer { isAuthenticating = false }
+
+        if let session = try? await supabase.auth.session {
+            authState = .signedIn(email: session.user.email)
+            await loadMaps()
+        } else {
+            authState = .signedOut
+        }
+    }
+
+    func sendEmailOTP() async {
+        let email = authEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard email.isEmpty == false else {
+            errorMessage = "Enter your email address first."
+            return
+        }
+
+        isAuthenticating = true
+        errorMessage = nil
+
+        do {
+            try await supabase.auth.signInWithOTP(email: email, shouldCreateUser: true)
+            authState = .awaitingCode(email: email)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+
+        isAuthenticating = false
+    }
+
+    func verifyEmailOTP() async {
+        let email = authEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+        let code = authCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard email.isEmpty == false, code.isEmpty == false else {
+            errorMessage = "Enter the email and 6-digit code."
+            return
+        }
+
+        isAuthenticating = true
+        errorMessage = nil
+
+        do {
+            let verificationTypes = Self.emailOTPVerificationTypes(for: authState)
+            var lastError: Error?
+
+            for type in verificationTypes {
+                do {
+                    try await supabase.auth.verifyOTP(email: email, token: code, type: type)
+                    lastError = nil
+                    break
+                } catch {
+                    lastError = error
+                }
+            }
+
+            if let lastError {
+                throw lastError
+            }
+
+            authCode = ""
+            let session = try? await supabase.auth.session
+            authState = .signedIn(email: session?.user.email ?? email)
+            await loadMaps()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+
+        isAuthenticating = false
+    }
+
+    func signOut() async {
+        do {
+            try await supabase.auth.signOut()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+
+        generatedMaps = []
+        activeMap = nil
+        selectedNodeID = nil
+        authState = .signedOut
+    }
+
+    func loadMaps() async {
+        guard authState.isSignedIn else { return }
+        isLoadingMaps = true
+        errorMessage = nil
+
+        do {
+            generatedMaps = try await service.bootstrapMaps()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+
+        isLoadingMaps = false
     }
 
     func openMap(_ map: MindMapDocument) {
@@ -95,7 +230,8 @@ final class SparkAppModel {
             let map = try await service.generateMindMap(from: prompt)
             sparkDraft = ""
             store(map)
-            openMap(map)
+            activeMap = nil
+            selectedNodeID = nil
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -116,13 +252,9 @@ final class SparkAppModel {
         errorMessage = nil
 
         do {
-            var workingMap = activeMap
-            workingMap = workingMap.appendingChatMessage(role: .user, content: trimmedPrompt, scope: .map)
-            let patch = try await service.chatWithMap(workingMap, prompt: trimmedPrompt)
-            var updated = try workingMap.applying(patch: patch, actor: .ai)
-            updated = MindMapLayoutEngine.rebalanced(document: updated)
-            store(updated)
-            self.activeMap = updated
+            let result = try await service.chatWithMap(activeMap, prompt: trimmedPrompt)
+            store(result.document)
+            self.activeMap = result.document
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -165,13 +297,9 @@ final class SparkAppModel {
         errorMessage = nil
 
         do {
-            var workingMap = activeMap
-            workingMap = workingMap.appendingChatMessage(role: .user, content: trimmedPrompt, scope: .node, nodeID: nodeID)
-            let patch = try await service.chatWithNode(workingMap, nodeID: nodeID, prompt: trimmedPrompt)
-            var updated = try workingMap.applying(patch: patch, actor: .ai)
-            updated = MindMapLayoutEngine.rebalanced(document: updated)
-            store(updated)
-            self.activeMap = updated
+            let result = try await service.chatWithNode(activeMap, nodeID: nodeID, prompt: trimmedPrompt)
+            store(result.document)
+            self.activeMap = result.document
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -188,13 +316,9 @@ final class SparkAppModel {
         errorMessage = nil
 
         do {
-            var workingMap = activeMap
-            workingMap = workingMap.appendingChatMessage(role: .user, content: trimmedPrompt, scope: .node, nodeID: parentID)
-            let patch = try await service.addChildNode(to: workingMap, parentID: parentID, prompt: trimmedPrompt)
-            var updated = try workingMap.applying(patch: patch, actor: .ai)
-            updated = MindMapLayoutEngine.rebalanced(document: updated)
-            store(updated)
-            self.activeMap = updated
+            let result = try await service.addChildNode(to: activeMap, parentID: parentID, prompt: trimmedPrompt)
+            store(result.document)
+            self.activeMap = result.document
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -217,24 +341,11 @@ final class SparkAppModel {
         isMutatingMap = true
         errorMessage = nil
 
-        let patch = MindMapPatch(
-            mapId: activeMap.id,
-            baseVersion: activeMap.version,
-            scope: .nodeEdit,
-            assistantMessage: "Deleted that branch and rebalanced the map.",
-            operations: [
-                .deleteNode(nodeID: nodeID, cascade: true)
-            ]
-        )
-
         do {
-            var workingMap = activeMap
-            workingMap = workingMap.appendingChatMessage(role: .user, content: trimmedPrompt, scope: .node, nodeID: nodeID)
-            var updated = try workingMap.applying(patch: patch, actor: .user)
-            updated = MindMapLayoutEngine.rebalanced(document: updated)
+            let result = try await service.deleteNode(from: activeMap, nodeID: nodeID, prompt: trimmedPrompt)
             selectedNodeID = nil
-            store(updated)
-            self.activeMap = updated
+            store(result.document)
+            self.activeMap = result.document
         } catch {
             errorMessage = error.localizedDescription
         }

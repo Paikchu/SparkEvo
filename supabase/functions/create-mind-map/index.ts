@@ -1,17 +1,17 @@
-import { json, requireAuth } from '../_shared/mindMapJobs.ts';
+import { generateMindMap, HttpError, persistGeneratedMap, withHandler } from "../_shared/service.ts";
 
-Deno.serve(async (req) => {
-  try {
-    await requireAuth(req);
-    const payload = await req.json();
+Deno.serve((req) =>
+  withHandler(req, async ({ body, client, userId }) => {
+    const prompt = String(body.prompt ?? "").trim();
+    if (!prompt) {
+      throw new HttpError(400, "prompt is required");
+    }
 
-    return json({
-      ok: true,
-      message: 'Create mind map job accepted.',
-      input: payload,
+    const generated = await generateMindMap(prompt);
+    return await persistGeneratedMap({
+      client,
+      userId,
+      prompt,
+      generated,
     });
-  } catch (error) {
-    if (error instanceof Response) return error;
-    return json({ ok: false, error: String(error) }, { status: 500 });
-  }
-});
+  }));

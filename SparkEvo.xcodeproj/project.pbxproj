@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		5018C2C42F76D3E90036F952 /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = 97E7B9F272F92EC7DBD94D66 /* Supabase */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		50B198CB2F7438ED00C636BF /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -52,6 +56,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5018C2C42F76D3E90036F952 /* Supabase in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -112,6 +117,7 @@
 			);
 			name = SparkEvo;
 			packageProductDependencies = (
+				97E7B9F272F92EC7DBD94D66 /* Supabase */,
 			);
 			productName = SparkEvo;
 			productReference = 50B198BD2F7438EC00C636BF /* SparkEvo.app */;
@@ -195,6 +201,9 @@
 			);
 			mainGroup = 50B198B42F7438EC00C636BF;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				73B6F7F55E977DFC7C8D9019 /* XCRemoteSwiftPackageReference "supabase-swift" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 50B198BE2F7438EC00C636BF /* Products */;
 			projectDirPath = "";
@@ -578,6 +587,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		73B6F7F55E977DFC7C8D9019 /* XCRemoteSwiftPackageReference "supabase-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/supabase/supabase-swift.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.41.1;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		97E7B9F272F92EC7DBD94D66 /* Supabase */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 73B6F7F55E977DFC7C8D9019 /* XCRemoteSwiftPackageReference "supabase-swift" */;
+			productName = Supabase;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 50B198B52F7438EC00C636BF /* Project object */;
 }

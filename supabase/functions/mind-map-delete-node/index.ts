@@ -1,17 +1,30 @@
-import { json, requireAuth } from '../_shared/mindMapJobs.ts';
+import { applyPatch, getDocument, HttpError, withHandler } from "../_shared/service.ts";
 
-Deno.serve(async (req) => {
-  try {
-    await requireAuth(req);
-    const payload = await req.json();
+Deno.serve((req) =>
+  withHandler(req, async ({ body, client, userId }) => {
+    const mapId = String(body.mapId ?? "").trim();
+    const nodeId = String(body.nodeId ?? "").trim();
+    const prompt = String(body.prompt ?? "Delete the selected node.").trim();
+    if (!mapId || !nodeId) {
+      throw new HttpError(400, "mapId and nodeId are required");
+    }
 
-    return json({
-      ok: true,
-      message: 'Delete node request accepted.',
-      input: payload,
+    const document = await getDocument(client, userId, mapId);
+    if (document.root_node_id === nodeId) {
+      throw new HttpError(400, "cannot_delete_root");
+    }
+
+    return await applyPatch({
+      client,
+      userId,
+      mapId,
+      prompt,
+      scope: "node_edit",
+      nodeId: null,
+      draft: {
+        assistantMessage: "Deleted that branch and refreshed the map structure.",
+        operations: [{ type: "delete_node", nodeId, cascade: true }],
+      },
+      baseVersion: document.version,
     });
-  } catch (error) {
-    if (error instanceof Response) return error;
-    return json({ ok: false, error: String(error) }, { status: 500 });
-  }
-});
+  }));

@@ -4,17 +4,152 @@
 //
 
 import Foundation
+import OSLog
+import Supabase
 
-protocol MindMapServicing {
-    func bootstrapMaps() -> [MindMapDocument]
+protocol MindMapServicing: AnyObject {
+    func bootstrapMaps() async throws -> [MindMapDocument]
     func generateMindMap(from prompt: String) async throws -> MindMapDocument
-    func chatWithMap(_ document: MindMapDocument, prompt: String) async throws -> MindMapPatch
-    func chatWithNode(_ document: MindMapDocument, nodeID: UUID, prompt: String) async throws -> MindMapPatch
-    func addChildNode(to document: MindMapDocument, parentID: UUID, prompt: String) async throws -> MindMapPatch
+    func chatWithMap(_ document: MindMapDocument, prompt: String) async throws -> MindMapMutationResult
+    func chatWithNode(_ document: MindMapDocument, nodeID: UUID, prompt: String) async throws -> MindMapMutationResult
+    func addChildNode(to document: MindMapDocument, parentID: UUID, prompt: String) async throws -> MindMapMutationResult
+    func deleteNode(from document: MindMapDocument, nodeID: UUID, prompt: String) async throws -> MindMapMutationResult
 }
 
-struct MockMindMapService: MindMapServicing {
-    func bootstrapMaps() -> [MindMapDocument] {
+final class SupabaseMindMapService: MindMapServicing {
+    private let client: SupabaseClient
+    private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "SparkEvo", category: "MindMapService")
+
+    init(client: SupabaseClient = SupabaseClientProvider.shared) {
+        self.client = client
+    }
+
+    func bootstrapMaps() async throws -> [MindMapDocument] {
+        let response: MindMapDocumentsResponse = try await invokeLogged(
+            "mind-map-list",
+            decode: MindMapDocumentsResponse.decode(from:)
+        )
+        return response.documents.map(MindMapLayoutEngine.rebalanced)
+    }
+
+    func generateMindMap(from prompt: String) async throws -> MindMapDocument {
+        struct Request: Encodable { let prompt: String }
+        let response: MindMapDocumentResponse = try await invokeLogged(
+            "create-mind-map",
+            options: FunctionInvokeOptions(body: Request(prompt: prompt)),
+            decode: MindMapDocumentResponse.decode(from:)
+        )
+        return MindMapLayoutEngine.rebalanced(document: response.document)
+    }
+
+    func chatWithMap(_ document: MindMapDocument, prompt: String) async throws -> MindMapMutationResult {
+        struct Request: Encodable {
+            let mapId: UUID
+            let prompt: String
+        }
+
+        let response: MindMapMutationResult = try await invokeLogged(
+            "mind-map-chat",
+            options: FunctionInvokeOptions(body: Request(mapId: document.id, prompt: prompt)),
+            decode: MindMapMutationResult.decode(from:)
+        )
+        return response.rebalanced()
+    }
+
+    func chatWithNode(_ document: MindMapDocument, nodeID: UUID, prompt: String) async throws -> MindMapMutationResult {
+        struct Request: Encodable {
+            let mapId: UUID
+            let nodeId: UUID
+            let prompt: String
+        }
+
+        let response: MindMapMutationResult = try await invokeLogged(
+            "mind-map-node-chat",
+            options: FunctionInvokeOptions(body: Request(mapId: document.id, nodeId: nodeID, prompt: prompt)),
+            decode: MindMapMutationResult.decode(from:)
+        )
+        return response.rebalanced()
+    }
+
+    func addChildNode(to document: MindMapDocument, parentID: UUID, prompt: String) async throws -> MindMapMutationResult {
+        struct Request: Encodable {
+            let mapId: UUID
+            let parentId: UUID
+            let prompt: String
+        }
+
+        let response: MindMapMutationResult = try await invokeLogged(
+            "mind-map-add-node",
+            options: FunctionInvokeOptions(body: Request(mapId: document.id, parentId: parentID, prompt: prompt)),
+            decode: MindMapMutationResult.decode(from:)
+        )
+        return response.rebalanced()
+    }
+
+    func deleteNode(from document: MindMapDocument, nodeID: UUID, prompt: String) async throws -> MindMapMutationResult {
+        struct Request: Encodable {
+            let mapId: UUID
+            let nodeId: UUID
+            let prompt: String
+        }
+
+        let response: MindMapMutationResult = try await invokeLogged(
+            "mind-map-delete-node",
+            options: FunctionInvokeOptions(body: Request(mapId: document.id, nodeId: nodeID, prompt: prompt)),
+            decode: MindMapMutationResult.decode(from:)
+        )
+        return response.rebalanced()
+    }
+
+    private func invokeLogged<Response: Sendable>(
+        _ functionName: String,
+        options: FunctionInvokeOptions = .init(),
+        decode: @escaping (Data) throws -> Response
+    ) async throws -> Response {
+        do {
+            return try await client.functions.invoke(functionName, options: options) { data, httpResponse in
+                let body = Self.string(from: data)
+                self.logger.log(
+                    "Function \(functionName, privacy: .public) responded with status \(httpResponse.statusCode, privacy: .public): \(body, privacy: .public)"
+                )
+
+                do {
+                    return try decode(data)
+                } catch {
+                    self.logger.error(
+                        "Function \(functionName, privacy: .public) decode failed: \(String(describing: error), privacy: .public)"
+                    )
+                    throw error
+                }
+            }
+        } catch let error as FunctionsError {
+            switch error {
+            case .httpError(let code, let data):
+                logger.error(
+                    "Function \(functionName, privacy: .public) HTTP error \(code, privacy: .public): \(Self.string(from: data), privacy: .public)"
+                )
+            case .relayError:
+                logger.error("Function \(functionName, privacy: .public) relay error")
+            }
+            throw error
+        } catch {
+            logger.error(
+                "Function \(functionName, privacy: .public) unexpected error: \(String(describing: error), privacy: .public)"
+            )
+            throw error
+        }
+    }
+
+    private static func string(from data: Data) -> String {
+        if let utf8 = String(data: data, encoding: .utf8), utf8.isEmpty == false {
+            return utf8
+        }
+        return "<\(data.count) bytes>"
+    }
+}
+
+final class MockMindMapService: MindMapServicing {
+    func bootstrapMaps() async throws -> [MindMapDocument] {
         [
             buildInitialMap(from: "Eco-friendly cafe for urban professionals with zero-waste operations, modular interiors, and a membership ritual that turns repeat visits into community events.")
         ]
@@ -25,19 +160,21 @@ struct MockMindMapService: MindMapServicing {
         return buildInitialMap(from: prompt)
     }
 
-    func chatWithMap(_ document: MindMapDocument, prompt: String) async throws -> MindMapPatch {
+    func chatWithMap(_ document: MindMapDocument, prompt: String) async throws -> MindMapMutationResult {
         try await Task.sleep(for: .milliseconds(120))
 
         let normalized = prompt.lowercased()
 
         if normalized.contains("why") || normalized.contains("what") || normalized.contains("summarize") || normalized.contains("explain") {
-            return MindMapPatch(
+            let patch = MindMapPatch(
                 mapId: document.id,
                 baseVersion: document.version,
                 scope: .mapEdit,
                 assistantMessage: summary(for: document),
                 operations: []
             )
+            let updated = try document.applying(patch: patch, actor: .ai)
+            return MindMapMutationResult(document: updated, patch: patch)
         }
 
         let newNodes = makeBranchTitles(from: prompt, fallbackPrefix: "New Branch", count: 2)
@@ -54,16 +191,18 @@ struct MockMindMapService: MindMapServicing {
             )
         }
 
-        return MindMapPatch(
+        let patch = MindMapPatch(
             mapId: document.id,
             baseVersion: document.version,
             scope: .mapEdit,
             assistantMessage: "I expanded the full map with \(operations.count) new branches and tightened the structure around your latest direction.",
             operations: operations
         )
+        let updated = try document.applying(patch: patch, actor: .ai)
+        return MindMapMutationResult(document: updated, patch: patch)
     }
 
-    func chatWithNode(_ document: MindMapDocument, nodeID: UUID, prompt: String) async throws -> MindMapPatch {
+    func chatWithNode(_ document: MindMapDocument, nodeID: UUID, prompt: String) async throws -> MindMapMutationResult {
         try await Task.sleep(for: .milliseconds(120))
 
         guard let node = document.node(id: nodeID) else {
@@ -97,22 +236,24 @@ struct MockMindMapService: MindMapServicing {
             )
         }
 
-        return MindMapPatch(
+        let patch = MindMapPatch(
             mapId: document.id,
             baseVersion: document.version,
             scope: .nodeEdit,
             assistantMessage: "I refined that branch and added concrete follow-up nodes to make it easier to act on.",
             operations: operations
         )
+        let updated = try document.applying(patch: patch, actor: .ai)
+        return MindMapMutationResult(document: updated, patch: patch)
     }
 
-    func addChildNode(to document: MindMapDocument, parentID: UUID, prompt: String) async throws -> MindMapPatch {
+    func addChildNode(to document: MindMapDocument, parentID: UUID, prompt: String) async throws -> MindMapMutationResult {
         try await Task.sleep(for: .milliseconds(90))
 
         let branch = makeBranchTitles(from: prompt, fallbackPrefix: "Added Node", count: 1).first
             ?? (title: "Added Node", summary: prompt, kind: MindMapNodeKind.note)
 
-        return MindMapPatch(
+        let patch = MindMapPatch(
             mapId: document.id,
             baseVersion: document.version,
             scope: .nodeEdit,
@@ -130,6 +271,20 @@ struct MockMindMapService: MindMapServicing {
                 )
             ]
         )
+        let updated = try document.applying(patch: patch, actor: .ai)
+        return MindMapMutationResult(document: updated, patch: patch)
+    }
+
+    func deleteNode(from document: MindMapDocument, nodeID: UUID, prompt: String) async throws -> MindMapMutationResult {
+        let patch = MindMapPatch(
+            mapId: document.id,
+            baseVersion: document.version,
+            scope: .nodeEdit,
+            assistantMessage: "Deleted that branch and rebalanced the map.",
+            operations: [.deleteNode(nodeID: nodeID, cascade: true)]
+        )
+        let updated = try document.applying(patch: patch, actor: .user)
+        return MindMapMutationResult(document: updated, patch: patch)
     }
 
     private func buildInitialMap(from prompt: String) -> MindMapDocument {
@@ -354,5 +509,14 @@ struct MockMindMapService: MindMapServicing {
     private func summary(for document: MindMapDocument) -> String {
         let actionCount = document.nodes.filter { $0.kind == .action || $0.kind == .task }.count
         return "This map currently has \(document.nodes.count) nodes, \(actionCount) action-oriented items, and a root theme of “\(document.title)”. The strongest branches are the ones closest to execution."
+    }
+}
+
+private extension MindMapMutationResult {
+    func rebalanced() -> MindMapMutationResult {
+        MindMapMutationResult(
+            document: MindMapLayoutEngine.rebalanced(document: document),
+            patch: patch
+        )
     }
 }

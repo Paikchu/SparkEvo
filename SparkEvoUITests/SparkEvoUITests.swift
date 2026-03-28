@@ -49,17 +49,48 @@ final class SparkEvoUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        XCTAssertTrue(app.buttons["idea-card-eco-friendly-cafe"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["idea-card-vr-travel-app"].waitForExistence(timeout: 2))
 
-        app.buttons["idea-card-eco-friendly-cafe"].tap()
+        app.buttons["idea-card-vr-travel-app"].tap()
 
-        XCTAssertTrue(app.staticTexts["Eco-friendly Cafe Idea"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.staticTexts["VR Travel App"].waitForExistence(timeout: 2))
         XCTAssertTrue(app.buttons["detail-back-button"].exists)
         XCTAssertTrue(app.buttons["detail-share-button"].exists)
 
         app.buttons["detail-back-button"].tap()
 
+        XCTAssertTrue(app.buttons["idea-card-vr-travel-app"].waitForExistence(timeout: 2))
+    }
+
+    @MainActor
+    func testEcoFriendlyCardOpensMindMapAndRecentSectionIsHidden() throws {
+        let app = XCUIApplication()
+        app.launch()
+
+        XCTAssertFalse(app.staticTexts["Recent Mind Maps"].exists)
         XCTAssertTrue(app.buttons["idea-card-eco-friendly-cafe"].waitForExistence(timeout: 2))
+
+        app.buttons["idea-card-eco-friendly-cafe"].tap()
+
+        XCTAssertTrue(app.otherElements["mindmap-detail-screen"].waitForExistence(timeout: 2))
+        XCTAssertFalse(app.staticTexts["Eco-friendly Cafe Idea"].exists)
+    }
+
+    @MainActor
+    func testMindMapComposerLayoutVerification() throws {
+        let app = XCUIApplication()
+        app.launch()
+
+        XCTAssertTrue(app.buttons["idea-card-eco-friendly-cafe"].waitForExistence(timeout: 2))
+        app.buttons["idea-card-eco-friendly-cafe"].tap()
+
+        let input = app.textFields["mindmap-chat-input"]
+        XCTAssertTrue(input.waitForExistence(timeout: 2))
+
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = "mindmap-composer-layout"
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     @MainActor

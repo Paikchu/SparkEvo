@@ -1,0 +1,30 @@
+project_id = "ndejgfdrcesgumtzhlkm"
+
+[auth.email.template.magic_link]
+subject = "Your SparkEvo code"
+content_path = "supabase/templates/magic_link_otp.html"
+
+[auth.email.template.confirmation]
+subject = "Your SparkEvo code"
+content_path = "supabase/templates/confirmation_otp.html"
+
+[functions.create-mind-map]
+verify_jwt = false
+
+[functions.mind-map-add-node]
+verify_jwt = false
+
+[functions.mind-map-chat]
+verify_jwt = false
+
+[functions.mind-map-delete-node]
+verify_jwt = false
+
+[functions.mind-map-get]
+verify_jwt = false
+
+[functions.mind-map-list]
+verify_jwt = false
+
+[functions.mind-map-node-chat]
+verify_jwt = false

@@ -125,7 +125,7 @@ struct MindMapPositionUpdate: Codable, Hashable, Sendable {
     var position: MindMapPoint
 }
 
-enum MindMapOperation: Codable, Hashable, Sendable {
+enum MindMapOperation: Hashable, Sendable {
     case addNode(
         tempID: UUID,
         parentID: UUID?,
@@ -149,7 +149,7 @@ enum MindMapOperation: Codable, Hashable, Sendable {
     case rebalanceLayout(positions: [MindMapPositionUpdate], strategy: MindMapLayoutStrategy)
 }
 
-struct MindMapPatch: Codable, Hashable, Sendable {
+struct MindMapPatch: Hashable, Sendable {
     var mapId: UUID
     var baseVersion: Int
     var scope: MindMapPatchScope

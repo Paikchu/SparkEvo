@@ -7,10 +7,11 @@ import CoreFoundation
 import Testing
 @testable import SparkEvo
 
+@MainActor
 struct GalleryMotionTests {
 
-    @Test func headerRemainsFullyVisibleWhenCardsAreBelowChrome() async throws {
-        let state = GalleryMotion.headerState(topCardMinY: 148, headerHeight: SparkTheme.headerHeight)
+    @Test func headerRemainsFullyVisibleAtRestingScrollPosition() async throws {
+        let state = GalleryMotion.headerState(scrollOffsetY: 0)
 
         #expect(state.pushProgress == 0)
         #expect(state.offsetY == 0)
@@ -18,8 +19,8 @@ struct GalleryMotionTests {
         #expect(state.fadeStartFraction == 1)
     }
 
-    @Test func headerLiftsAndFadesAsCardPushesIntoIt() async throws {
-        let state = GalleryMotion.headerState(topCardMinY: 20, headerHeight: SparkTheme.headerHeight)
+    @Test func headerLiftsAndFadesAtScrollThreshold() async throws {
+        let state = GalleryMotion.headerState(scrollOffsetY: GalleryMotion.headerHideDistance)
 
         #expect(state.pushProgress > 0.95)
         #expect(state.offsetY < -20)
